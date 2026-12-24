@@ -1,0 +1,13 @@
+# Local secrets & Cloudflare state
+.wrangler/
+.dev.vars
+.env
+.env.*
+!.env.example
+
+# Python & caches
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.log

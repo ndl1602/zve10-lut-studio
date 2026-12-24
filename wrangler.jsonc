@@ -1,0 +1,18 @@
+{
+  "name": "ndlstudio",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./static",
+    "binding": "ASSETS"
+  },
+  "kv_namespaces": [
+    {
+      "binding": "STUDIO_KV",
+      "id": "33de2500228540c1baaadfc8383db981"
+    }
+  ],
+  "ai": {
+    "binding": "AI"
+  }
+}
