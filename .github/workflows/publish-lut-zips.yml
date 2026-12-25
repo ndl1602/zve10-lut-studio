@@ -1,0 +1,45 @@
+name: Publish 3 LUT & Preset ZIP Packs
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-publish:
+    runs-on: ubuntu-latest
+    name: Build & Publish 3 Vietnamese LUT/Preset ZIPs
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Compile C LUT engine & generate 3 ZIP archives
+        working-directory: scripts/lut-pack
+        run: |
+          gcc -O3 -o lut_engine lut_engine.c -lm
+          python3 build_mega_pack.py
+          ls -lh Download_ZIPs/*.zip
+
+      - name: Publish Release lut-pack-v1.0
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="lut-pack-v1.0"
+          DIR="scripts/lut-pack/Download_ZIPs"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" --clobber \
+              "$DIR/1_Bo_300_Preset_Lightroom_Tieng_Viet.zip" \
+              "$DIR/2_Bo_264_LUT_Dien_Thoai_CapCut_17x17x17.zip" \
+              "$DIR/3_Bo_264_LUT_Chuyen_Nghiep_33x33x33.zip"
+          else
+            gh release create "$TAG" \
+              --title "Bộ 300 Preset Lightroom (.xmp) & 264 LUT (.cube) Tiếng Việt" \
+              --notes "Trọn bộ 3 file ZIP tải về lưu vào D:\LUTS:
+          1. 1_Bo_300_Preset_Lightroom_Tieng_Viet.zip — 300 Preset Lightroom (.xmp) Tiếng Việt
+          2. 2_Bo_264_LUT_Dien_Thoai_CapCut_17x17x17.zip — 264 LUT (.cube 17³) cho Điện thoại / CapCut / NDL Studio
+          3. 3_Bo_264_LUT_Chuyen_Nghiep_33x33x33.zip — 264 LUT (.cube 33³) chuẩn Điện ảnh cho DaVinci / Premiere / Final Cut" \
+              "$DIR/1_Bo_300_Preset_Lightroom_Tieng_Viet.zip" \
+              "$DIR/2_Bo_264_LUT_Dien_Thoai_CapCut_17x17x17.zip" \
+              "$DIR/3_Bo_264_LUT_Chuyen_Nghiep_33x33x33.zip"
+          fi
