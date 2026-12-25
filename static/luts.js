@@ -4,6 +4,18 @@
  * and parses external .cube files (17 / 33 / 65).
  */
 
+window.NDL_CLOUD_ORIGIN = window.NDL_CLOUD_ORIGIN || "https://ndlstudio.ndl16022001.workers.dev";
+window.ndlCloudApi = window.ndlCloudApi || function (path) {
+  const clean = path.startsWith("/") ? path : "/" + path;
+  if (typeof location === "undefined") return window.NDL_CLOUD_ORIGIN + clean;
+  const host = (location.hostname || "").toLowerCase();
+  const isWorkerOrigin =
+    !window.NDL_NATIVE &&
+    location.protocol === "https:" &&
+    (host === "ndlstudio.ndl16022001.workers.dev" || host.endsWith(".workers.dev"));
+  return isWorkerOrigin ? clean : window.NDL_CLOUD_ORIGIN + clean;
+};
+
 window.LUTEngine = (() => {
   const clamp = (v, lo = 0, hi = 1) => (v < lo ? lo : v > hi ? hi : v);
   const mix = (a, b, t) => a + (b - a) * t;
@@ -3110,6 +3122,113 @@ window.LUTEngine = (() => {
       },
     },
   ];
+
+  // --- Sony ZV-E10 Calibrated Custom & Themed Looks Engine (Exact port of ZVE10-Custom-Looks & ZVE10-Themed-Looks-VN) ---
+  function srgbToLin(x) {
+    return x <= 0.04045 ? x / 12.92 : Math.pow(clamp((x + 0.055) / 1.055), 2.4);
+  }
+  function linToSrgb(x) {
+    x = clamp(x);
+    return x <= 0.0031308 ? x * 12.92 : 1.055 * Math.pow(x, 1 / 2.4) - 0.055;
+  }
+  function smoothToneVal(x, blackLift, whiteCap, contrast, midLift, hiRoll) {
+    let y = clamp(x);
+    if (Math.abs(midLift) > 1e-6) {
+      y = x <= 0 ? 0 : Math.pow(Math.max(y, 1e-6), Math.pow(2, -midLift));
+    }
+    if (Math.abs(contrast) > 1e-6) {
+      y = y - (contrast * Math.sin(2 * Math.PI * y)) / (2 * Math.PI);
+    }
+    if (hiRoll > 1e-6) {
+      y = (y - hiRoll * y * y * y * (1 - 0.5 * y)) / (1 - 0.5 * hiRoll);
+    }
+    return clamp(blackLift + (whiteCap - blackLift) * clamp(y));
+  }
+  function applyZve10CalibratedLook(r, g, b, cfg) {
+    const evScale = cfg.ev ? Math.pow(2, cfg.ev) : 1;
+    const wb = cfg.wb || [1, 1, 1];
+    let lr = srgbToLin(clamp(r)) * evScale * wb[0];
+    let lg = srgbToLin(clamp(g)) * evScale * wb[1];
+    let lb = srgbToLin(clamp(b)) * evScale * wb[2];
+    if (cfg.mat) {
+      const m = cfg.mat;
+      const nr = lr * m[0][0] + lg * m[0][1] + lb * m[0][2];
+      const ng = lr * m[1][0] + lg * m[1][1] + lb * m[1][2];
+      const nb = lr * m[2][0] + lg * m[2][1] + lb * m[2][2];
+      lr = nr; lg = ng; lb = nb;
+    }
+    const bl = cfg.bl || 0, wc = cfg.wc == null ? 1 : cfg.wc;
+    const ct = cfg.ct || 0, ml = cfg.ml || 0, hr = cfg.hr || 0;
+    let or = smoothToneVal(linToSrgb(lr), bl, wc, ct, ml, hr);
+    let og = smoothToneVal(linToSrgb(lg), bl, wc, ct, ml, hr);
+    let ob = smoothToneVal(linToSrgb(lb), bl, wc, ct, ml, hr);
+
+    const luma = 0.2126 * or + 0.7152 * og + 0.0722 * ob;
+    const wSh = Math.pow(1 - luma, 2) * (0.25 + 0.75 * luma);
+    const wMd = 4 * luma * (1 - luma);
+    const wHi = Math.pow(luma, 1.8) * (1 - 0.35 * Math.pow(luma, 4));
+    const sh = cfg.sh || [0, 0, 0], md = cfg.md || [0, 0, 0], hi = cfg.hi || [0, 0, 0];
+    or = clamp(or + wSh * sh[0] + wMd * md[0] + wHi * hi[0]);
+    og = clamp(og + wSh * sh[1] + wMd * md[1] + wHi * hi[1]);
+    ob = clamp(ob + wSh * sh[2] + wMd * md[2] + wHi * hi[2]);
+
+    let [h, s, l] = rgbToHsl(or, og, ob);
+    let hDeg = h * 360;
+    const satG = cfg.sat == null ? 1 : cfg.sat;
+    const vib = cfg.vib || 0;
+    s = s * (satG + vib * (1 - s));
+    if (cfg.bands) {
+      for (let i = 0; i < cfg.bands.length; i++) {
+        const [center, width, dh, smul, dl] = cfg.bands[i];
+        const diff = Math.abs((((hDeg - center + 180) % 360) + 360) % 360 - 180);
+        const w = Math.exp(-0.5 * (diff / width) * (diff / width)) * clamp(s * 3);
+        hDeg = (((hDeg + dh * w) % 360) + 360) % 360;
+        s = s * (1 + (smul - 1) * w);
+        l = l + dl * w * (1 - Math.abs(2 * l - 1));
+      }
+    }
+    const [fr, fg, fb] = hslToRgb(hDeg / 360, clamp(s), clamp(l));
+    return [clamp(fr), clamp(fg), clamp(fb)];
+  }
+
+  const ZVE10_CALIBRATED_PACK = [
+    // 12 Sony ZV-E10 Custom Looks (ZVE10-Custom-Looks)
+    { id: "zve10-pack-seoul-cream", name: "ZV-E10 Seoul Cream", bestFor: "portrait", badge: "ZV-E10 Pack", accent: ["#F7E5D8", "#9EC5AB"], desc: "Màu kem sữa Hàn Quốc hiệu chỉnh riêng cho cảm biến Sony ZV-E10: da sáng mịn, lá xanh pastel nhẹ.", cfg: { ev: 0.14, wb: [1.02, 1.01, 0.985], bl: 0.02, wc: 0.995, ct: -0.06, ml: 0.12, hr: 0.05, sh: [0.008, 0.006, 0.012], hi: [0.016, 0.01, -0.004], sat: 0.93, vib: 0.06, bands: [[24, 22, -3, 0.92, 0.035], [110, 38, 10, 0.80, 0.02], [210, 32, -8, 0.90, 0.025]] } },
+    { id: "zve10-pack-tokyo-airy", name: "ZV-E10 Tokyo Airy", bestFor: "portrait", badge: "ZV-E10 Pack", accent: ["#DBEAFE", "#93C5FD"], desc: "Trong trẻo Nhật Bản chuẩn ZV-E10: bầu trời xanh cyan nhẹ, bóng dịu và làn da sứ tinh khiết.", cfg: { ev: 0.16, wb: [0.975, 1.005, 1.045], bl: 0.018, wc: 0.995, ct: -0.08, ml: 0.14, hr: 0.04, sh: [-0.008, 0.006, 0.022], hi: [-0.004, 0.005, 0.014], sat: 0.90, vib: 0.08, bands: [[26, 22, -4, 0.90, 0.038], [115, 38, 18, 0.82, 0.018], [205, 35, -10, 1.08, 0.02]] } },
+    { id: "zve10-pack-matcha-mint", name: "ZV-E10 Matcha Mint", bestFor: "portrait", badge: "ZV-E10 Pack", accent: ["#A7F3D0", "#6EE7B7"], desc: "Tông xanh trà Matcha bạc hà thanh mát cho chân dung ngoại cảnh & quán cà phê sáng.", cfg: { ev: 0.10, wb: [0.985, 1.02, 1.01], bl: 0.022, wc: 0.99, ct: -0.04, ml: 0.10, hr: 0.06, sh: [-0.01, 0.014, 0.01], hi: [0.006, 0.01, -0.004], sat: 0.92, vib: 0.05, bands: [[25, 22, -3, 0.94, 0.03], [105, 40, 22, 0.88, 0.015], [210, 32, -14, 0.92, 0.015]] } },
+    { id: "zve10-pack-rose-milk", name: "ZV-E10 Rose Milk", bestFor: "portrait", badge: "ZV-E10 Pack", accent: ["#FBCFE8", "#F9A8D4"], desc: "Chân dung trắng hồng sữa dịu mắt: khử ám vàng Sony, nâng sáng da hồng hào tự nhiên.", cfg: { ev: 0.14, wb: [1.03, 0.992, 1.018], bl: 0.016, wc: 0.995, ct: -0.05, ml: 0.12, hr: 0.05, sh: [0.012, 0.002, 0.014], hi: [0.018, 0.004, 0.01], sat: 0.95, vib: 0.06, bands: [[28, 24, -7, 0.94, 0.042], [50, 22, -10, 0.80, 0.02], [350, 22, 2, 1.06, 0.015], [115, 36, 12, 0.82, 0.01]] } },
+    { id: "zve10-pack-peach-glow", name: "ZV-E10 Peach Glow", bestFor: "portrait", badge: "ZV-E10 Pack", accent: ["#FDBA74", "#FED7AA"], desc: "Sắc đào ấm áp rạng rỡ dưới nắng: da căng bóng hồng đào, lá nắng dịu mềm.", cfg: { ev: 0.12, wb: [1.045, 1.005, 0.97], bl: 0.018, wc: 0.992, ct: -0.03, ml: 0.10, hr: 0.06, sh: [0.014, 0.004, 0.008], hi: [0.024, 0.01, -0.006], sat: 0.97, vib: 0.07, bands: [[26, 24, -5, 0.96, 0.036], [48, 22, -8, 0.90, 0.015], [115, 38, -6, 0.84, 0.008]] } },
+    { id: "zve10-pack-nang-tho", name: "ZV-E10 Nàng Thơ Soft", bestFor: "portrait", badge: "ZV-E10 Pack", accent: ["#F5D0FE", "#E9D5FF"], desc: "Chân dung nàng thơ mơ màng: nâng bóng nhẹ, tương phản mềm, da hồng phấn trong veo.", cfg: { ev: 0.15, wb: [1.015, 1.005, 1.015], bl: 0.026, wc: 0.988, ct: -0.09, ml: 0.13, hr: 0.07, sh: [0.012, 0.008, 0.016], hi: [0.014, 0.008, 0.004], sat: 0.89, vib: 0.07, bands: [[26, 24, -6, 0.92, 0.04], [115, 38, 8, 0.78, 0.018], [215, 35, -6, 0.86, 0.02]] } },
+    { id: "zve10-pack-portra-400", name: "ZV-E10 Portra 400 Chuẩn", bestFor: "portrait", badge: "ZV-E10 Pack", accent: ["#E8C7A8", "#8BA6B5"], desc: "Portra 400 hiệu chỉnh ma trận tuyến tính 3x3 cho Sony ZV-E10: da mật ong chuẩn film & lá olive.", cfg: { ev: 0.08, wb: [1.035, 1.008, 0.965], mat: [[1.02, -0.01, -0.01], [-0.01, 1.01, 0], [0.01, -0.01, 1]], bl: 0.018, wc: 0.985, ct: 0.03, ml: 0.08, hr: 0.09, sh: [-0.004, 0.008, 0.006], md: [0.01, 0.004, -0.006], hi: [0.018, 0.012, -0.008], sat: 0.96, vib: 0.08, bands: [[26, 22, -2, 0.98, 0.022], [55, 24, -8, 0.95, 0.01], [115, 38, 10, 0.82, -0.008], [215, 34, -10, 0.90, 0.008]] } },
+    { id: "zve10-pack-gold-200", name: "ZV-E10 Gold 200 Chuẩn", bestFor: "street", badge: "ZV-E10 Pack", accent: ["#FCD34D", "#D97706"], desc: "Kodak Gold 200 hiệu chỉnh ma trận 3x3 cho ZV-E10: nắng vàng hoài niệm không bị cháy cam da.", cfg: { ev: 0.05, wb: [1.06, 1.018, 0.925], mat: [[1.04, -0.02, -0.02], [0, 1.01, -0.01], [-0.01, 0.02, 0.99]], bl: 0.015, wc: 0.988, ct: 0.07, ml: 0.04, hr: 0.08, sh: [0.008, 0.005, -0.006], hi: [0.026, 0.018, -0.014], sat: 1.05, vib: 0.06, bands: [[25, 20, -2, 0.94, 0.012], [52, 24, -10, 1.08, 0.008], [115, 38, -12, 0.88, -0.01], [215, 34, -12, 0.95, -0.005]] } },
+    { id: "zve10-pack-cine-800t", name: "ZV-E10 CineStill 800T", bestFor: "night", badge: "ZV-E10 Pack", accent: ["#0EA5E9", "#EF4444"], desc: "CineStill 800T đèn đêm chuẩn cảm biến Sony: bóng xanh ngọc lạnh, đèn neon đỏ-cam rực rỡ.", cfg: { ev: 0.02, wb: [0.935, 1.005, 1.085], bl: 0.016, wc: 0.992, ct: 0.11, ml: 0.02, hr: 0.06, sh: [-0.018, 0.014, 0.026], hi: [0.02, 0.004, -0.012], sat: 1.04, vib: 0.08, bands: [[0, 22, 2, 1.16, 0.01], [32, 22, -5, 1.06, 0.012], [195, 38, -8, 1.12, -0.008]] } },
+    { id: "zve10-pack-dalat-pine", name: "ZV-E10 Đà Lạt Pine", bestFor: "landscape", badge: "ZV-E10 Pack", accent: ["#3F6212", "#A3E635"], desc: "Rừng thông Đà Lạt trầm sương: xanh thông sâu lắng, vùng sáng cổ điển mịn màng.", cfg: { ev: -0.02, wb: [1.015, 1.012, 0.97], bl: 0.028, wc: 0.975, ct: 0.04, ml: 0.02, hr: 0.10, sh: [-0.01, 0.012, 0.012], hi: [0.018, 0.014, -0.006], sat: 0.88, vib: 0.04, bands: [[26, 22, -3, 0.95, 0.018], [115, 42, 20, 0.84, -0.025], [55, 24, -12, 0.88, -0.008], [215, 35, -8, 0.80, 0.005]] } },
+    { id: "zve10-pack-cafe-chieu", name: "ZV-E10 Cafe Chiều", bestFor: "food", badge: "ZV-E10 Pack", accent: ["#92400E", "#F59E0B"], desc: "Tông nâu caramel quán cà phê chiều ấm cúng: gỗ trầm, ly espresso đậm vị & da tự nhiên.", cfg: { ev: 0.0, wb: [1.055, 1.008, 0.935], bl: 0.024, wc: 0.97, ct: 0.05, ml: 0.03, hr: 0.10, sh: [0.014, 0.006, -0.004], md: [0.012, 0.006, -0.008], hi: [0.022, 0.014, -0.01], sat: 0.90, vib: 0.04, bands: [[28, 24, -3, 0.96, 0.016], [50, 24, -10, 0.92, -0.005], [115, 38, -8, 0.72, -0.02], [215, 36, -10, 0.76, -0.01]] } },
+    { id: "zve10-pack-golden-sunset", name: "ZV-E10 Golden Sunset", bestFor: "landscape", badge: "ZV-E10 Pack", accent: ["#F97316", "#A855F7"], desc: "Hoàng hôn rực vàng hổ phách & mây hồng tím lãng mạn, giữ da sáng dịu không cháy cam.", cfg: { ev: 0.04, wb: [1.075, 1.008, 0.915], bl: 0.016, wc: 0.985, ct: 0.08, ml: 0.04, hr: 0.09, sh: [0.006, -0.002, 0.014], hi: [0.03, 0.014, -0.016], sat: 1.04, vib: 0.08, bands: [[24, 22, -4, 0.96, 0.018], [46, 24, -12, 1.12, 0.01], [350, 22, 4, 1.08, 0.008], [220, 35, 6, 0.92, -0.01]] } },
+    // 8 Sony ZV-E10 Vietnamese Themed Looks (ZVE10-Themed-Looks-VN)
+    { id: "zve10-vn-bien-ngoc", name: "VN Biển Ngọc", bestFor: "landscape", badge: "VN Theme", accent: ["#2DD4BF", "#38BDF8"], desc: "Biển nhiệt đới xanh ngọc bích trong vắt: khử xanh đục Sony, cát sáng sạch & da đi biển tươi.", cfg: { ev: 0.10, wb: [0.985, 1.01, 1.03], bl: 0.012, wc: 0.995, ct: 0.03, ml: 0.09, hr: 0.06, sh: [-0.008, 0.01, 0.014], hi: [0.008, 0.006, 0], sat: 1.04, vib: 0.08, bands: [[25, 22, -3, 0.94, 0.025], [185, 28, 0, 1.18, 0.02], [215, 30, -14, 1.14, 0.015], [48, 22, -4, 0.88, 0.018]] } },
+    { id: "zve10-vn-bien-xanh-sau", name: "VN Biển Xanh Sâu", bestFor: "landscape", badge: "VN Theme", accent: ["#0284C7", "#0EA5E9"], desc: "Đại dương xanh thẳm & bầu trời mùa hè sắc nét, tán dừa ven biển xanh gọn mắt.", cfg: { ev: 0.06, wb: [0.98, 1.0, 1.035], bl: 0.01, wc: 0.995, ct: 0.06, ml: 0.05, hr: 0.06, sh: [-0.006, 0.004, 0.014], hi: [0.006, 0.004, 0.002], sat: 1.06, vib: 0.07, bands: [[25, 22, -3, 0.95, 0.02], [212, 34, -5, 1.18, -0.012], [180, 24, 4, 1.12, 0.008], [115, 36, 6, 0.94, -0.006]] } },
+    { id: "zve10-vn-hoang-hon-bien", name: "VN Hoàng Hôn Biển", bestFor: "landscape", badge: "VN Theme", accent: ["#FB923C", "#F472B6"], desc: "Sóng biển ánh vàng mật ong & mây chân trời hồng san hô lãng mạn lúc chiều tà.", cfg: { ev: 0.04, wb: [1.07, 1.005, 0.935], bl: 0.016, wc: 0.988, ct: 0.06, ml: 0.04, hr: 0.09, sh: [0.008, 0, 0.018], hi: [0.028, 0.01, -0.008], sat: 1.05, vib: 0.08, bands: [[22, 22, -4, 0.96, 0.018], [42, 24, -10, 1.12, 0.012], [345, 26, 6, 1.14, 0.012], [218, 36, 8, 0.96, -0.008]] } },
+    { id: "zve10-vn-nui-rung-xanh", name: "VN Núi Rừng Xanh", bestFor: "landscape", badge: "VN Theme", accent: ["#15803D", "#22C55E"], desc: "Rừng núi xanh lục bảo có chiều sâu: khử lá xanh chanh gắt của Sony, trời núi trong xanh.", cfg: { ev: 0.03, wb: [0.995, 1.012, 1.005], bl: 0.012, wc: 0.992, ct: 0.06, ml: 0.03, hr: 0.07, sh: [-0.006, 0.008, 0.006], hi: [0.008, 0.006, -0.002], sat: 1.03, vib: 0.08, bands: [[110, 42, 12, 1.04, -0.012], [72, 24, 14, 0.92, -0.008], [212, 34, -6, 1.12, -0.006], [26, 22, -2, 0.96, 0.012]] } },
+    { id: "zve10-vn-do-an-tuoi", name: "VN Đồ Ăn Tươi", bestFor: "food", badge: "VN Theme", accent: ["#EF4444", "#F59E0B"], desc: "Chụp ẩm thực bắt mắt: thịt đỏ cá hồi tươi rực, rau thơm xanh giòn & đĩa sứ trắng sạch không ám xanh.", cfg: { ev: 0.10, wb: [1.032, 1.002, 0.972], mat: [[1.03, -0.01, -0.02], [-0.01, 1.02, -0.01], [0, -0.01, 1.01]], bl: 0.01, wc: 0.995, ct: 0.06, ml: 0.08, hr: 0.05, sh: [0.004, 0.002, 0], hi: [0.008, 0.004, -0.002], sat: 1.08, vib: 0.08, bands: [[4, 22, -2, 1.16, 0.012], [32, 22, -3, 1.12, 0.016], [112, 34, 8, 1.10, 0.006], [210, 40, 0, 0.84, 0.01]] } },
+    { id: "zve10-vn-do-nuong-am", name: "VN Đồ Nướng Ấm", bestFor: "food", badge: "VN Theme", accent: ["#EA580C", "#B45309"], desc: "Đồ nướng BBQ & món chiên giòn nâu cánh gián hấp dẫn, khử bóng xanh lạnh trong quán ăn.", cfg: { ev: 0.05, wb: [1.058, 1.006, 0.938], bl: 0.014, wc: 0.988, ct: 0.08, ml: 0.04, hr: 0.07, sh: [0.01, 0.003, -0.004], hi: [0.018, 0.01, -0.008], sat: 1.06, vib: 0.06, bands: [[6, 22, -2, 1.14, 0.008], [34, 24, -5, 1.14, 0.01], [115, 34, 6, 1.04, -0.006], [215, 40, 0, 0.78, 0]] } },
+    { id: "zve10-vn-banh-ngot-sang", name: "VN Bánh Ngọt Sáng", bestFor: "food", badge: "VN Theme", accent: ["#FDE68A", "#F9A8D4"], desc: "Tiệm bánh & latte sáng trong trẻo: bánh sừng bò vàng bơ, dâu hồng tươi & bàn trắng tinh tế.", cfg: { ev: 0.16, wb: [1.022, 1.006, 0.988], bl: 0.02, wc: 0.996, ct: -0.05, ml: 0.14, hr: 0.04, sh: [0.008, 0.006, 0.008], hi: [0.012, 0.008, 0], sat: 0.98, vib: 0.08, bands: [[10, 24, -2, 1.10, 0.018], [35, 24, -4, 1.04, 0.024], [110, 36, 14, 0.96, 0.014], [215, 40, -4, 0.82, 0.015]] } },
+    { id: "zve10-vn-sai-gon-chieu", name: "VN Phố Nắng Chiều", bestFor: "street", badge: "VN Theme", accent: ["#F59E0B", "#3B82F6"], desc: "Đường phố Việt Nam nắng chiều ấm: tường vàng cổ điển nổi bật trên nền bóng đổ mát dịu.", cfg: { ev: 0.03, wb: [1.045, 1.004, 0.952], bl: 0.016, wc: 0.986, ct: 0.08, ml: 0.02, hr: 0.08, sh: [-0.006, 0.004, 0.012], hi: [0.022, 0.012, -0.01], sat: 0.98, vib: 0.07, bands: [[26, 22, -3, 0.96, 0.015], [48, 24, -10, 1.08, 0.008], [115, 38, 14, 0.84, -0.015], [210, 36, -8, 0.96, -0.008]] } },
+  ];
+
+  for (const item of ZVE10_CALIBRATED_PACK) {
+    const cfg = item.cfg;
+    BUILTIN_LUTS.push({
+      id: item.id,
+      name: item.name,
+      category: "zve10",
+      bestFor: item.bestFor,
+      badge: item.badge,
+      accent: item.accent,
+      desc: item.desc,
+      transform: (r, g, b) => applyZve10CalibratedLook(r, g, b, cfg),
+    });
+  }
 
   // --- Smart Photo-Type Classifier for every LUT (so user immediately sees what each LUT is best for!) ---
   const PURPOSE_META = {

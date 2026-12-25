@@ -346,7 +346,8 @@ window.VideoTemplateStudio = (() => {
     }
 
     try {
-      const res = await fetch("/api/ai/template", {
+      const endpoint = window.ndlCloudApi ? window.ndlCloudApi("/api/ai/template") : "/api/ai/template";
+      const res = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

@@ -98,6 +98,31 @@ async function runGeminiVision(apiKey, systemPrompt, userPrompt, imageBase64) {
       if (parsed) return { parsed, model: `Google ${model} Vision` };
     } catch (_) {}
   }
+  // Fallback to standard Gemini v1beta generateContent (gemini-2.5-flash)
+  try {
+    const parts = [{ text: userPrompt }];
+    if (cleanB64) {
+      parts.push({ inline_data: { mime_type: "image/jpeg", data: cleanB64 } });
+    }
+    const resp = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": apiKey,
+      },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: systemPrompt }] },
+        contents: [{ role: "user", parts }],
+        generationConfig: { temperature: 0.35, maxOutputTokens: 1100, responseMimeType: "application/json" },
+      }),
+    });
+    if (resp.ok) {
+      const data = await resp.json();
+      const text = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join("") || "";
+      const parsed = extractJsonObject(text);
+      if (parsed) return { parsed, model: "Google gemini-2.5-flash Vision" };
+    }
+  } catch (_) {}
   return null;
 }
 
@@ -170,6 +195,10 @@ export default {
 
     if (request.method === "OPTIONS") {
       return new Response(null, { status: 204, headers: JSON_HEADERS });
+    }
+
+    if (path === "/api/health" && request.method === "GET") {
+      return jsonResp({ ok: true, app: "NDL Studio PRO", version: "3.0.0", luts: 449, presets: 300, logs: 16 });
     }
 
     // --- 1. REAL CLOUD AI: GENERATIVE VIDEO TEMPLATE BLUEPRINT ---

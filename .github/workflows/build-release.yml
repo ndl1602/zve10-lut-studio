@@ -1,0 +1,166 @@
+name: Build & Publish NDL Studio v3.0 (Android, iOS, Windows PC & LuongAI Store KV)
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-android:
+    name: Build Android APKs (Lite & Pro)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17 & Python Pillow
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Pillow
+        run: python3 -m pip install --quiet pillow
+
+      - name: Build & Verify Signed Release APKs
+        run: |
+          chmod +x android/build_apk.sh
+          ANDROID_HOME="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}" ./android/build_apk.sh
+
+      - name: Upload Android APK Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: NDLStudio-Android-APKs
+          path: dist/NDLStudio_v3.0_Android_*.apk
+          retention-days: 30
+
+  build-ios:
+    name: Build iOS IPA (Unsigned for SideStore / AltStore / TrollStore)
+    runs-on: macos-15-intel
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Sync latest static web bundle into ios/www
+        run: |
+          rm -rf ios/www
+          cp -r static ios/www
+
+      - name: Install XcodeGen
+        run: |
+          curl -fsSL https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip -o /tmp/xcodegen.zip
+          unzip -q -o /tmp/xcodegen.zip -d /tmp/xcodegen_bin
+          sudo cp /tmp/xcodegen_bin/xcodegen/bin/xcodegen /usr/local/bin/xcodegen
+          sudo chmod +x /usr/local/bin/xcodegen
+          xcodegen --version
+
+      - name: Generate Xcode Project & Archive Unsigned IPA
+        working-directory: ios
+        run: |
+          xcodegen generate
+          xcodebuild \
+            -project NDLStudio.xcodeproj \
+            -scheme NDLStudio \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -archivePath build/NDLStudio.xcarchive \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            AD_HOC_CODE_SIGNING_ALLOWED=YES \
+            archive
+
+      - name: Package NDLStudio_v3.0_iOS.ipa
+        working-directory: ios
+        run: |
+          mkdir -p build/Payload
+          cp -r build/NDLStudio.xcarchive/Products/Applications/NDLStudio.app build/Payload/
+          cd build
+          zip -r NDLStudio_v3.0_iOS.ipa Payload
+          ls -lh NDLStudio_v3.0_iOS.ipa
+
+      - name: Upload iOS IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: NDLStudio-iOS-IPA
+          path: ios/build/NDLStudio_v3.0_iOS.ipa
+          retention-days: 30
+
+  build-windows:
+    name: Build Windows PC App (.exe)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Pillow & PyInstaller
+        run: python -m pip install --upgrade pip pillow pyinstaller
+
+      - name: Build Standalone NDLStudio_v3.0_Windows.exe
+        shell: pwsh
+        run: .\pc\build_exe.ps1
+
+      - name: Upload Windows EXE Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: NDLStudio-Windows-EXE
+          path: dist/NDLStudio_v3.0_Windows.exe
+          retention-days: 30
+
+  publish-release:
+    name: Publish GitHub Release v3.0.0 & Sync LuongAI Store KV
+    needs: [ build-android, build-ios, build-windows ]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download All Platform Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Verify All 4 Platform Packages
+        run: ls -lh release-assets/
+
+      - name: Publish GitHub Release v3.0.0
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v3.0.0"
+          NOTES="NDL Studio PRO v3.0.0 — Full Multi-Platform Release:
+          - 449 Pro 3D LUTs (165 base + 264 Vietnamese LUTs + 20 Sony ZV-E10 calibrated & themed VN LUTs) + 300 Lightroom Presets (.xmp) + 16 Camera Log Profiles
+          - Frontier Vision AI Auto-Master (Gemini + Llama 4 Scout Vision) & Cloud Sync across Web, iOS, Android & Windows PC
+          - Android Signed Release APKs: Lite (minSdk 24) & Pro Max (minSdk 29)
+          - iOS Unsigned IPA (iPhone & iPad, iOS 16+, SideStore / AltStore / TrollStore / Sideloadly) with native Photos & Files Save Bridge
+          - Windows PC Standalone EXE with native Sony .ARW RAW decoder & 1-click Save to Pictures/NDLStudio"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* --clobber
+            gh release edit "$TAG" --title "NDL Studio PRO v3.0.0 (449 LUTs · 300 Preset LR · iOS / Android / Windows PC)" --notes "$NOTES"
+          else
+            gh release create "$TAG" release-assets/* \
+              --title "NDL Studio PRO v3.0.0 (449 LUTs · 300 Preset LR · iOS / Android / Windows PC)" \
+              --notes "$NOTES"
+          fi
+
+      - name: Upload Packages to LuongAI Store Cloudflare KV (STORE_KV)
+        if: ${{ secrets.CLOUDFLARE_API_TOKEN != '' && secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          STORE_KV_ID: "66ed79aa7ac24002a5d8cd420ecbb897"
+        run: |
+          npx -y wrangler@latest kv key put --namespace-id "$STORE_KV_ID" --remote "apk:NDLStudio_v3.0_Android_Lite.apk" --path "release-assets/NDLStudio_v3.0_Android_Lite.apk"
+          npx -y wrangler@latest kv key put --namespace-id "$STORE_KV_ID" --remote "apk:NDLStudio_v3.0_Android_Pro.apk"  --path "release-assets/NDLStudio_v3.0_Android_Pro.apk"
+          npx -y wrangler@latest kv key put --namespace-id "$STORE_KV_ID" --remote "ipa:NDLStudio_v3.0_iOS.ipa"          --path "release-assets/NDLStudio_v3.0_iOS.ipa"
+          npx -y wrangler@latest kv key put --namespace-id "$STORE_KV_ID" --remote "exe:NDLStudio_v3.0_Windows.exe"      --path "release-assets/NDLStudio_v3.0_Windows.exe"
+          # Also refresh legacy v2.5 KV keys so existing customers immediately receive the fixed v3.0 APK
+          npx -y wrangler@latest kv key put --namespace-id "$STORE_KV_ID" --remote "apk:NDLStudio_v2.5_Android_Lite.apk" --path "release-assets/NDLStudio_v3.0_Android_Lite.apk"
+          npx -y wrangler@latest kv key put --namespace-id "$STORE_KV_ID" --remote "apk:NDLStudio_v2.5_Android_Pro.apk"  --path "release-assets/NDLStudio_v3.0_Android_Pro.apk"

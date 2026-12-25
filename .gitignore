@@ -1,13 +1,17 @@
-# Local secrets & Cloudflare state
-.wrangler/
-.dev.vars
-.env
-.env.*
-!.env.example
-
-# Python & caches
 __pycache__/
-*.py[cod]
-.venv/
-venv/
-*.log
+*.pyc
+.DS_Store
+Thumbs.db
+.wrangler/
+node_modules/
+dist/
+android/build/
+android/keystore/
+ios/www/
+ios/build/
+ios/*.xcodeproj/
+pc/build_pyi/
+*.jks
+*.apk
+*.ipa
+*.exe

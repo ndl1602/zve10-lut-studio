@@ -272,7 +272,8 @@
   let histTimer = null;
 
   function getInteractiveProxyLimit() {
-    return window.innerWidth <= 980 ? 1440 : 2048;
+    if (window.NDL_TIER === "lite") return 1080;
+    return window.innerWidth <= 980 ? 1600 : 2048;
   }
 
   function updateCameraHud() {
@@ -295,7 +296,7 @@
       if ($("hudLut")) $("hudLut").textContent = activeName;
     }
     if ($("camLookName")) {
-      $("camLookName").textContent = activeName || "429 LUTs";
+      $("camLookName").textContent = activeName || "449 LUTs";
     }
     if ($("hudFps")) {
       $("hudFps").textContent = String(camActualFps || camTargetFps || 30);
@@ -499,7 +500,7 @@
     if ($("aiMasterBadge")) {
       $("aiMasterBadge").textContent = result.aiPowered
         ? (result.vision ? `👁 ${result.model}` : `🤖 ${result.model}`)
-        : "⚡ AI 429-LUT";
+        : "⚡ AI 449-LUT";
     }
     if ($("aiMasterScene")) $("aiMasterScene").textContent = result.scene || "";
     if ($("aiMasterReason")) $("aiMasterReason").textContent = result.reason || "";
@@ -530,7 +531,7 @@
     const src = mode === "video" ? sourceVideo : (photos[activePhotoIdx]?.img || mainCanvas);
     const camHint = $("expModel")?.value || $("exifPill")?.textContent || "auto";
 
-    // Step 1 (0ms): Instant On-Device 429-LUT Auto-Master (zero waiting!)
+    // Step 1 (0ms): Instant On-Device 449-LUT Auto-Master (zero waiting!)
     const instant = window.AIStudio.buildAutoMaster(lastAiStats, window.LUTEngine.BUILTIN_LUTS, "", camHint);
     applyAiGradePatch(instant.patch);
     renderAiMasterCard({ ...instant, aiPowered: false, model: "Đang quét Vision AI..." }, 0);
@@ -828,6 +829,7 @@
           if (favorites.has(item.id)) favorites.delete(item.id);
           else favorites.add(item.id);
           localStorage.setItem("zve10_favs", JSON.stringify([...favorites]));
+          pushCloudState();
           renderLutGrid();
         };
         card.appendChild(favBtn);
@@ -840,7 +842,10 @@
         delBtn.onclick = async (e) => {
           e.stopPropagation();
           if (!confirm(`Xóa LUT "${item.name}"?`)) return;
-          try { await fetch(`/api/luts/${encodeURIComponent(item.filename)}`, { method: "DELETE" }); } catch (_) {}
+          if (isLocalhostEnv()) {
+            try { await fetch(`/api/luts/${encodeURIComponent(item.filename)}`, { method: "DELETE" }); } catch (_) {}
+          }
+          try { await fetch(window.ndlCloudApi(`/api/sync/cube?name=${encodeURIComponent(item.filename)}`), { method: "DELETE" }); } catch (_) {}
           removeLocalCube(item.filename);
           customLuts = customLuts.filter((c) => c.id !== item.id);
           if (state.lut === item.id) state.lut = "none";
@@ -2877,7 +2882,7 @@
     localStorage.setItem("zve10_favs", JSON.stringify([...favorites]));
     localStorage.setItem("zve10_settings", JSON.stringify(userSettings));
     try {
-      const res = await fetch("/api/sync/state", {
+      const res = await fetch(window.ndlCloudApi("/api/sync/state"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ presets, favs: [...favorites], settings: userSettings }),
@@ -2888,7 +2893,7 @@
 
   async function pullCloudSync() {
     try {
-      const res = await fetch("/api/sync");
+      const res = await fetch(window.ndlCloudApi("/api/sync"));
       if (!res.ok) return;
       const data = await res.json();
       if (!data.ok) return;
@@ -3003,12 +3008,14 @@
       let filename = file.name;
       saveLocalCube(filename, text);
       try {
-        await fetch(`/api/sync/cube?name=${encodeURIComponent(file.name)}`, { method: "POST", body: text });
+        await fetch(window.ndlCloudApi(`/api/sync/cube?name=${encodeURIComponent(file.name)}`), { method: "POST", body: text });
       } catch (_) {}
-      try {
-        const res = await fetch(`/api/luts/upload?name=${encodeURIComponent(file.name)}`, { method: "POST", body: text });
-        if (res.ok) filename = (await res.json()).filename;
-      } catch (_) {}
+      if (isLocalhostEnv()) {
+        try {
+          const res = await fetch(`/api/luts/upload?name=${encodeURIComponent(file.name)}`, { method: "POST", body: text });
+          if (res.ok) filename = (await res.json()).filename;
+        } catch (_) {}
+      }
 
       const id = "custom:" + filename;
       customLuts = customLuts.filter((c) => c.id !== id);
@@ -3419,6 +3426,12 @@
   })();
 
   function downloadBlob(blob, filename) {
+    if (typeof window.NDLSaveBlob === "function") {
+      window.NDLSaveBlob(blob, filename).catch((err) => {
+        showToast("Lỗi lưu tệp: " + (err?.message || err));
+      });
+      return;
+    }
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
     a.download = filename;
@@ -3428,6 +3441,11 @@
   }
 
   async function saveBlob(blob, filename, opts = {}) {
+    // 0. Native App Bridge (Android Gallery / iPhone Photos & Files / Windows Pictures)
+    if (typeof window.NDLSaveBlob === "function") {
+      await window.NDLSaveBlob(blob, filename, Boolean(opts.batchMode));
+      return { saved: true, where: window.NDL_SAVE_LABEL || "Thư viện Ảnh (NDLStudio)" };
+    }
     // 1. Direct write to chosen OS folder (PC Chrome/Edge/Opera & supported Android)
     if (exportDestMode === "folder" && !opts.forceDownload) {
       if (exportDirHandle) {
@@ -3812,9 +3830,12 @@
   }
 
   $("btnPhone").onclick = async () => {
-    const isPublicWeb = window.location.protocol === "https:" || (!window.location.hostname.includes("localhost") && !window.location.hostname.startsWith("127."));
-    if (!isPublicWeb && !serverInfo) await fetchServerInfo();
-    const url = isPublicWeb ? window.location.href : (serverInfo?.mobile_url || window.location.origin);
+    const isNativeShell = Boolean(window.NDL_NATIVE) || window.location.protocol === "ndlstudio:" || window.location.protocol === "file:";
+    const isPublicWeb = !isNativeShell && (window.location.protocol === "https:" || (!window.location.hostname.includes("localhost") && !window.location.hostname.startsWith("127.")));
+    if (!isPublicWeb && !isNativeShell && !serverInfo) await fetchServerInfo();
+    const url = isNativeShell
+      ? (window.NDL_CLOUD_ORIGIN || "https://ndlstudio.ndl16022001.workers.dev/")
+      : (isPublicWeb ? window.location.href : (serverInfo?.mobile_url || window.location.origin));
     $("phoneUrlBox").textContent = url;
     $("qrWrap").innerHTML = `<img src="https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(url)}"
       width="180" height="180" alt="QR Code" onerror="this.parentElement.style.display='none'" />`;
@@ -4121,7 +4142,7 @@
     if (!clean) return null;
     setLoading(true, "Đang thu thập ảnh từ nguồn Web...");
     try {
-      const res = await fetch(`/api/fetch-image?url=${encodeURIComponent(clean)}`);
+      const res = await fetch(window.ndlCloudApi(`/api/fetch-image?url=${encodeURIComponent(clean)}`));
       if (!res.ok) {
         let msg = "Không tải được ảnh từ đường link này.";
         try { const j = await res.json(); if (j.error) msg = j.error; } catch (_) {}
@@ -4800,6 +4821,15 @@
   renderLutGrid();
   renderPresets();
   updateUndoRedoButtons();
+  // Native back-button handler (Android & iOS shells)
+  window.NDLOnBack = function () {
+    const openModal = document.querySelector(".modal.visible");
+    if (openModal) { openModal.classList.remove("visible"); return true; }
+    const backBtn = $("btnBackHome");
+    if (backBtn && backBtn.style.display !== "none") { backBtn.click(); return true; }
+    return false;
+  };
+
   fetchServerInfo();
   loadServerCustomLuts();
   pullCloudSync();

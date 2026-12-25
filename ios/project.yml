@@ -1,0 +1,72 @@
+name: NDLStudio
+options:
+  bundleIdPrefix: com.ndl
+  deploymentTarget:
+    iOS: "16.0"
+  xcodeVersion: "16.0"
+  generateEmptyDirectories: true
+
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    SUPPORTS_MACCATALYST: NO
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+    MARKETING_VERSION: "3.0.0"
+    CURRENT_PROJECT_VERSION: "30"
+
+targets:
+  NDLStudio:
+    type: application
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: Sources
+      - path: Resources/Assets.xcassets
+      - path: www
+        type: folder
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ndl.ndlstudio
+        PRODUCT_NAME: NDLStudio
+        INFOPLIST_FILE: Resources/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_STYLE: Automatic
+        LD_RUNPATH_SEARCH_PATHS:
+          - "$(inherited)"
+          - "@executable_path/Frameworks"
+    info:
+      path: Resources/Info.plist
+      properties:
+        CFBundleDisplayName: NDL Studio
+        NSHumanReadableCopyright: "© 2026 NDL Studio PRO — Nguyễn Đức Lương"
+        CFBundleIdentifier: "$(PRODUCT_BUNDLE_IDENTIFIER)"
+        CFBundleName: "$(PRODUCT_NAME)"
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        CFBundleExecutable: "$(EXECUTABLE_NAME)"
+        CFBundlePackageType: APPL
+        LSRequiresIPhoneOS: true
+        UIApplicationSupportsIndirectInputEvents: true
+        UIStatusBarStyle: UIStatusBarStyleLightContent
+        UIViewControllerBasedStatusBarAppearance: true
+        UILaunchScreen:
+          UIColorName: ""
+        UIRequiredDeviceCapabilities:
+          - arm64
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+          NSAllowsLocalNetworking: true
+        NSCameraUsageDescription: "NDL Studio cần quyền Camera để chụp ảnh & quay video áp 449 LUTs trực tiếp theo thời gian thực."
+        NSMicrophoneUsageDescription: "NDL Studio cần quyền Micro để thu âm khi quay video có áp màu 3D LUT."
+        NSPhotoLibraryUsageDescription: "NDL Studio cần quyền Thư viện ảnh để mở ảnh/video chỉnh màu 3D LUT và ghép mẫu video."
+        NSPhotoLibraryAddUsageDescription: "NDL Studio cần quyền lưu ảnh, video đã chỉnh màu 4K và khung Watermark trực tiếp vào Thư viện Ảnh iPhone."
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true

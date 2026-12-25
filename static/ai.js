@@ -1073,7 +1073,7 @@ window.AIStudio = (() => {
       foliageRatio: +Number(stats.foliageRatio || 0).toFixed(2),
     } : {};
 
-    // Send top 40 perceptually scored LUTs from ALL 429 LUTs (both Vietnamese 264 + original 165)
+    // Send top 40 perceptually scored LUTs from ALL 449 LUTs (Vietnamese 264 + ZV-E10 calibrated 35 + original 150)
     const lutCatalog = localMaster.rankedTop.slice(0, 40).map((l) => ({
       id: l.id,
       name: l.name,
@@ -1084,14 +1084,9 @@ window.AIStudio = (() => {
     try {
       const headers = { "Content-Type": "application/json" };
       if (geminiKey) headers["X-Gemini-Key"] = geminiKey;
-      const isLocalOrigin = typeof location !== "undefined" && (
-        window.NDL_NATIVE ||
-        location.protocol === "file:" ||
-        location.hostname === "appassets.androidplatform.net"
-      );
-      const endpoint = opts.endpoint || (isLocalOrigin
-        ? "https://ndlstudio.ndl16022001.workers.dev/api/ai/grade"
-        : "/api/ai/grade");
+      const endpoint = opts.endpoint || (window.ndlCloudApi
+        ? window.ndlCloudApi("/api/ai/grade")
+        : "https://ndlstudio.ndl16022001.workers.dev/api/ai/grade");
       const res = await fetch(endpoint, {
         method: "POST",
         headers,
