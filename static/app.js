@@ -46,6 +46,12 @@
     crop: "original",
     rotation: 0,
     straighten: 0,
+    perspV: 0,
+    perspH: 0,
+    lensDistort: 0,
+    flipH: false,
+    flipV: false,
+    masks: [],
     kit1650Fix: false,
     bokehAmt: 0,
     bokehRadius: 36,
@@ -953,6 +959,7 @@
     "dehaze", "clarity", "sharpen", "denoise", "fade", "grain", "vignette",
     "splitShadowHue", "splitShadowAmt", "splitMidHue", "splitMidAmt", "splitHighHue", "splitHighAmt",
     "calRedHue", "calBlueSat", "ortonGlow", "straighten",
+    "perspV", "perspH", "lensDistort",
     "bokehAmt", "bokehRadius", "bokehLight", "mist", "halation",
     "skinSmooth", "skinBright", "skinRosy", "faceLight", "eyeSparkle",
     "caFix", "radialExp", "skyExp", "skyTemp",
@@ -1511,7 +1518,10 @@
     enterEditorView();
 
     // Use fast Retina proxy during interactive editing -> locked 60fps even on 24MP Sony photos!
-    renderer.setImage(item.img, getInteractiveProxyLimit());
+    const healedSrc = (item.healStrokes && item.healStrokes.length && window.LRPro)
+      ? window.LRPro.applyHealStrokes(item.img, item.healStrokes)
+      : item.img;
+    renderer.setImage(healedSrc, getInteractiveProxyLimit());
     renderer.setProfileLUT(getActiveProfileLUT());
     renderer.setCreativeLUT(getActiveCreativeLUT());
     updateThumbSource(item.img);
@@ -3518,8 +3528,11 @@
     const filename = `${baseName}${upscale2x ? "_AI2x" : "_NDL"}.${ext}`;
 
     // Temporarily promote to 100% NATIVE FULL RESOLUTION (e.g. 6000x4000) for razor-sharp export!
-    if (activePhoto?.img) {
-      renderer.setImage(activePhoto.img, 0);
+    const fullHealedSrc = (activePhoto?.img && activePhoto.healStrokes && activePhoto.healStrokes.length && window.LRPro)
+      ? window.LRPro.applyHealStrokes(activePhoto.img, activePhoto.healStrokes)
+      : activePhoto?.img;
+    if (fullHealedSrc) {
+      renderer.setImage(fullHealedSrc, 0);
     }
     renderer.render(state, { splitEnabled: false, showOriginal: false });
     let outCanvas = renderer.exportCanvas(state.crop, state.rotation, upscale2x);
@@ -3534,8 +3547,8 @@
       });
     }
     // Restore fast interactive proxy immediately after rendering export buffer
-    if (activePhoto?.img) {
-      renderer.setImage(activePhoto.img, getInteractiveProxyLimit());
+    if (fullHealedSrc) {
+      renderer.setImage(fullHealedSrc, getInteractiveProxyLimit());
     }
     return new Promise((resolve) => {
       outCanvas.toBlob((blob) => {
@@ -4821,9 +4834,325 @@
   renderLutGrid();
   renderPresets();
   updateUndoRedoButtons();
+  // =========================================================================
+  // LIGHTROOM PRO SUITE (Flip, Multi-Region Masks, Healing Brush, Selective Copy)
+  // & CAPCUT MINI STUDIO WIRING (v3.5)
+  // =========================================================================
+  let lrHealMode = false;
+  let lrHealRadius = 0.025;
+  let lrMaskDragMode = false;
+  let lrActiveMaskIdx = -1;
+  let lrDragTarget = null; // { kind: 'center'|'rx'|'ry'|'p0'|'p1' }
+  const lrCursor = { x: 0.5, y: 0.5, visible: false };
+  const lrOverlay = $("lrOverlayCanvas");
+
+  function syncFlipButtons() {
+    if ($("btnFlipH")) $("btnFlipH").classList.toggle("btn-active", !!state.flipH);
+    if ($("btnFlipV")) $("btnFlipV").classList.toggle("btn-active", !!state.flipV);
+  }
+  if ($("btnFlipH")) {
+    $("btnFlipH").onclick = () => {
+      state.flipH = !state.flipH;
+      syncFlipButtons(); renderNow(); pushHistory();
+    };
+  }
+  if ($("btnFlipV")) {
+    $("btnFlipV").onclick = () => {
+      state.flipV = !state.flipV;
+      syncFlipButtons(); renderNow(); pushHistory();
+    };
+  }
+
+  function redrawLrOverlay() {
+    if (!lrOverlay || !window.LRPro) return;
+    const activeMask = (Array.isArray(state.masks) && lrActiveMaskIdx >= 0) ? state.masks[lrActiveMaskIdx] : null;
+    const curPhoto = photos[activePhotoIdx];
+    const interactive = (lrHealMode || lrMaskDragMode) && mode === "photo" && renderer.hasImage;
+    lrOverlay.style.pointerEvents = interactive ? "auto" : "none";
+    lrOverlay.style.cursor = lrHealMode ? "none" : (lrMaskDragMode ? "move" : "default");
+    window.LRPro.drawOverlay(lrOverlay, mainCanvas, {
+      healMode: lrHealMode && mode === "photo",
+      healStrokes: curPhoto?.healStrokes || [],
+      healRadius: lrHealRadius,
+      cursor: lrCursor,
+      maskMode: lrMaskDragMode && mode === "photo",
+      activeMask,
+    });
+  }
+
+  function renderMaskUI() {
+    if (!Array.isArray(state.masks)) state.masks = [];
+    const chips = $("lrMaskChips");
+    const ctrl = $("lrMaskControls");
+    if (chips) {
+      chips.innerHTML = "";
+      state.masks.forEach((m, idx) => {
+        const b = document.createElement("button");
+        b.className = "btn btn-sm" + (idx === lrActiveMaskIdx ? " btn-primary" : "");
+        b.textContent = `${m.type === "linear" ? "▤" : "◎"} ${m.name || ("Vùng " + (idx + 1))}${m.invert ? " (Đảo)" : ""}`;
+        b.onclick = () => { lrActiveMaskIdx = idx; renderMaskUI(); redrawLrOverlay(); };
+        chips.appendChild(b);
+      });
+    }
+    const m = state.masks[lrActiveMaskIdx];
+    if (ctrl) ctrl.style.display = m ? "block" : "none";
+    if (m) {
+      if ($("btnMaskInvert")) $("btnMaskInvert").classList.toggle("btn-active", !!m.invert);
+      if ($("sl-maskExp")) { $("sl-maskExp").value = m.exposure || 0; $("val-maskExp").textContent = (m.exposure > 0 ? "+" : "") + Number(m.exposure || 0).toFixed(2); }
+      if ($("sl-maskCon")) { $("sl-maskCon").value = m.contrast || 0; $("val-maskCon").textContent = Math.round(m.contrast || 0); }
+      if ($("sl-maskTemp")) { $("sl-maskTemp").value = m.temp || 0; $("val-maskTemp").textContent = Math.round(m.temp || 0); }
+      if ($("sl-maskSat")) { $("sl-maskSat").value = m.sat || 0; $("val-maskSat").textContent = Math.round(m.sat || 0); }
+      if ($("sl-maskFeather")) { $("sl-maskFeather").value = m.feather ?? 58; $("val-maskFeather").textContent = Math.round(m.feather ?? 58); }
+    }
+    if ($("btnToggleMaskDrag")) $("btnToggleMaskDrag").classList.toggle("btn-active", lrMaskDragMode);
+    redrawLrOverlay();
+  }
+
+  function addNewMask(type) {
+    if (!window.LRPro) return;
+    if (!Array.isArray(state.masks)) state.masks = [];
+    if (state.masks.length >= 3) { showToast("Tối đa 3 vùng mặt nạ cùng lúc để giữ GPU 60fps!"); return; }
+    state.masks.push(window.LRPro.createDefaultMask(type, state.masks.length));
+    lrActiveMaskIdx = state.masks.length - 1;
+    lrHealMode = false;
+    lrMaskDragMode = true;
+    if ($("btnToggleHeal")) $("btnToggleHeal").classList.remove("btn-active");
+    renderMaskUI(); renderNow(); pushHistory();
+    showToast(`🎯 Đã thêm Mặt nạ ${type === "linear" ? "Chuyển sắc" : "Vùng tròn"} — kéo trực tiếp trên ảnh để chỉnh vị trí!`);
+  }
+  if ($("btnAddRadialMask")) $("btnAddRadialMask").onclick = () => addNewMask("radial");
+  if ($("btnAddLinearMask")) $("btnAddLinearMask").onclick = () => addNewMask("linear");
+  if ($("btnToggleMaskDrag")) {
+    $("btnToggleMaskDrag").onclick = () => {
+      if (!state.masks || !state.masks.length) { addNewMask("radial"); return; }
+      if (lrActiveMaskIdx < 0) lrActiveMaskIdx = 0;
+      lrMaskDragMode = !lrMaskDragMode;
+      if (lrMaskDragMode) { lrHealMode = false; if ($("btnToggleHeal")) $("btnToggleHeal").classList.remove("btn-active"); }
+      renderMaskUI();
+    };
+  }
+  if ($("btnMaskInvert")) {
+    $("btnMaskInvert").onclick = () => {
+      const m = state.masks?.[lrActiveMaskIdx];
+      if (!m) return;
+      m.invert = !m.invert;
+      renderMaskUI(); renderNow(); pushHistory();
+    };
+  }
+  if ($("btnMaskDelete")) {
+    $("btnMaskDelete").onclick = () => {
+      if (!state.masks || lrActiveMaskIdx < 0) return;
+      state.masks.splice(lrActiveMaskIdx, 1);
+      lrActiveMaskIdx = state.masks.length - 1;
+      if (lrActiveMaskIdx < 0) lrMaskDragMode = false;
+      renderMaskUI(); renderNow(); pushHistory();
+    };
+  }
+  const bindMaskSlider = (slId, valId, field, fmt) => {
+    const sl = $(slId);
+    if (!sl) return;
+    sl.oninput = () => {
+      const m = state.masks?.[lrActiveMaskIdx];
+      if (!m) return;
+      m[field] = Number(sl.value);
+      if ($(valId)) $(valId).textContent = fmt ? fmt(m[field]) : Math.round(m[field]);
+      renderNow();
+    };
+    sl.onchange = () => pushHistory();
+  };
+  bindMaskSlider("sl-maskExp", "val-maskExp", "exposure", (v) => (v > 0 ? "+" : "") + v.toFixed(2));
+  bindMaskSlider("sl-maskCon", "val-maskCon", "contrast");
+  bindMaskSlider("sl-maskTemp", "val-maskTemp", "temp");
+  bindMaskSlider("sl-maskSat", "val-maskSat", "sat");
+  bindMaskSlider("sl-maskFeather", "val-maskFeather", "feather");
+
+  // --- Healing / Spot Removal Brush ---
+  function reapplyCurrentPhotoHeal() {
+    const cur = photos[activePhotoIdx];
+    if (!cur || !cur.img || !window.LRPro) return;
+    const healed = (cur.healStrokes && cur.healStrokes.length)
+      ? window.LRPro.applyHealStrokes(cur.img, cur.healStrokes)
+      : cur.img;
+    renderer.setImage(healed, getInteractiveProxyLimit());
+    renderNow();
+    if ($("healCountInfo")) {
+      const cnt = cur.healStrokes?.length || 0;
+      $("healCountInfo").textContent = cnt > 0
+        ? `Đã xóa mịn ${cnt} vùng trên ảnh này (tự động áp dụng khi xuất ảnh 4K).`
+        : "Chạm trực tiếp vào mụn, rác nền hoặc dây điện trên ảnh để tự động vá mịn offline.";
+    }
+    redrawLrOverlay();
+  }
+  if ($("btnToggleHeal")) {
+    $("btnToggleHeal").onclick = () => {
+      if (mode !== "photo" || !photos[activePhotoIdx]) { showToast("Hãy mở 1 ảnh để dùng Cọ Xóa Mụn / Vật Thể!"); return; }
+      lrHealMode = !lrHealMode;
+      if (lrHealMode) {
+        lrMaskDragMode = false;
+        if ($("btnToggleMaskDrag")) $("btnToggleMaskDrag").classList.remove("btn-active");
+        showToast("🩹 Đã bật Cọ Xóa — chạm vào mụn hoặc vật thể nhỏ trên ảnh để xóa!");
+      }
+      $("btnToggleHeal").classList.toggle("btn-active", lrHealMode);
+      $("btnToggleHeal").textContent = lrHealMode ? "🩹 Đang bật Cọ Xóa (Tắt)" : "🩹 Bật Cọ Xóa (Chạm vào ảnh)";
+      redrawLrOverlay();
+    };
+  }
+  if ($("sl-healSize")) {
+    $("sl-healSize").oninput = (e) => {
+      lrHealRadius = Number(e.target.value) / 1000;
+      if ($("val-healSize")) $("val-healSize").textContent = (lrHealRadius * 100).toFixed(1) + "%";
+      redrawLrOverlay();
+    };
+  }
+  if ($("btnHealUndo")) {
+    $("btnHealUndo").onclick = () => {
+      const cur = photos[activePhotoIdx];
+      if (!cur || !cur.healStrokes || !cur.healStrokes.length) return;
+      cur.healStrokes.pop();
+      reapplyCurrentPhotoHeal();
+      showToast("↩ Đã hoàn tác chấm xóa cuối.");
+    };
+  }
+  if ($("btnHealClear")) {
+    $("btnHealClear").onclick = () => {
+      const cur = photos[activePhotoIdx];
+      if (!cur) return;
+      cur.healStrokes = [];
+      reapplyCurrentPhotoHeal();
+      showToast("Đã xóa toàn bộ các chấm Healing.");
+    };
+  }
+
+  // Interactive Pointer Handling on #lrOverlayCanvas (Healing + Mask Drag)
+  if (lrOverlay) {
+    const getNormPt = (ev) => {
+      const r = mainCanvas.getBoundingClientRect();
+      return {
+        x: Math.max(0, Math.min(1, (ev.clientX - r.left) / Math.max(1, r.width))),
+        y: Math.max(0, Math.min(1, (ev.clientY - r.top) / Math.max(1, r.height))),
+      };
+    };
+    lrOverlay.addEventListener("pointerdown", (ev) => {
+      const pt = getNormPt(ev);
+      if (lrHealMode) {
+        const cur = photos[activePhotoIdx];
+        if (!cur) return;
+        if (!Array.isArray(cur.healStrokes)) cur.healStrokes = [];
+        cur.healStrokes.push({ x: pt.x, y: pt.y, r: lrHealRadius });
+        reapplyCurrentPhotoHeal();
+        return;
+      }
+      if (lrMaskDragMode) {
+        const m = state.masks?.[lrActiveMaskIdx];
+        if (!m) return;
+        lrOverlay.setPointerCapture(ev.pointerId);
+        if (m.type === "radial") {
+          const dRx = Math.hypot(pt.x - (m.x + m.rx), pt.y - m.y);
+          const dRy = Math.hypot(pt.x - m.x, pt.y - (m.y + m.ry));
+          if (dRx < 0.06) lrDragTarget = { kind: "rx" };
+          else if (dRy < 0.06) lrDragTarget = { kind: "ry" };
+          else lrDragTarget = { kind: "center" };
+        } else {
+          const d0 = Math.hypot(pt.x - m.x, pt.y - m.y);
+          const d1 = Math.hypot(pt.x - m.rx, pt.y - m.ry);
+          lrDragTarget = { kind: d1 < d0 ? "p1" : "p0" };
+        }
+      }
+    });
+    lrOverlay.addEventListener("pointermove", (ev) => {
+      const pt = getNormPt(ev);
+      lrCursor.x = pt.x; lrCursor.y = pt.y; lrCursor.visible = true;
+      if (lrMaskDragMode && lrDragTarget) {
+        const m = state.masks?.[lrActiveMaskIdx];
+        if (m) {
+          if (lrDragTarget.kind === "center") { m.x = pt.x; m.y = pt.y; }
+          else if (lrDragTarget.kind === "rx") { m.rx = Math.max(0.05, Math.abs(pt.x - m.x)); }
+          else if (lrDragTarget.kind === "ry") { m.ry = Math.max(0.05, Math.abs(pt.y - m.y)); }
+          else if (lrDragTarget.kind === "p0") { m.x = pt.x; m.y = pt.y; }
+          else if (lrDragTarget.kind === "p1") { m.rx = pt.x; m.ry = pt.y; }
+          renderNow();
+        }
+      }
+      redrawLrOverlay();
+    });
+    lrOverlay.addEventListener("pointerup", () => {
+      if (lrDragTarget) { lrDragTarget = null; pushHistory(); }
+    });
+    lrOverlay.addEventListener("pointerleave", () => {
+      lrCursor.visible = false;
+      redrawLrOverlay();
+    });
+    window.addEventListener("resize", () => redrawLrOverlay());
+  }
+
+  // --- Lightroom Selective Copy / Paste Settings ---
+  if ($("btnLrCopySel")) {
+    $("btnLrCopySel").onclick = () => $("copySelModal")?.classList.add("visible");
+  }
+  if ($("btnCloseCopySel")) {
+    $("btnCloseCopySel").onclick = () => $("copySelModal")?.classList.remove("visible");
+  }
+  function getSelectedCopyGroups() {
+    return Array.from(document.querySelectorAll("#copySelChecks input:checked")).map((i) => i.value);
+  }
+  if ($("btnDoCopySel")) {
+    $("btnDoCopySel").onclick = () => {
+      const groups = getSelectedCopyGroups();
+      if (!groups.length || !window.LRPro) { showToast("Hãy chọn ít nhất 1 nhóm thông số!"); return; }
+      window.LRPro.copySelectedSettings(state, groups);
+      $("copySelModal")?.classList.remove("visible");
+      if ($("btnLrPasteSel")) $("btnLrPasteSel").style.display = "inline-flex";
+      showToast(`📋 Đã sao chép ${groups.length} nhóm thông số — mở ảnh khác rồi bấm "📥 Dán"!`);
+    };
+  }
+  if ($("btnDoCopyAllPhotos")) {
+    $("btnDoCopyAllPhotos").onclick = () => {
+      const groups = getSelectedCopyGroups();
+      if (!groups.length || !window.LRPro) { showToast("Hãy chọn ít nhất 1 nhóm thông số!"); return; }
+      window.LRPro.copySelectedSettings(state, groups);
+      $("copySelModal")?.classList.remove("visible");
+      if ($("btnLrPasteSel")) $("btnLrPasteSel").style.display = "inline-flex";
+      showToast(`✨ Đã lưu công thức chọn lọc (${groups.length} nhóm) cho toàn bộ ảnh đang mở!`);
+    };
+  }
+  if ($("btnLrPasteSel")) {
+    $("btnLrPasteSel").onclick = () => {
+      if (!window.LRPro || !window.LRPro.getClipboard()) return;
+      state = window.LRPro.applyClipboardToState(state);
+      syncCurveTexture();
+      syncSlidersFromState();
+      syncFlipButtons();
+      renderMaskUI();
+      renderer.setProfileLUT(getActiveProfileLUT());
+      renderer.setCreativeLUT(getActiveCreativeLUT());
+      renderLutGrid();
+      renderNow();
+      pushHistory();
+      showToast("📥 Đã dán thông số Lightroom chọn lọc!");
+    };
+  }
+
+  // --- CapCut Mini Studio Integration ---
+  if (window.CapCutStudio) {
+    window.CapCutStudio.init({
+      showToast,
+      saveBlob,
+      getStudioContext: () => ({
+        activeLut: state.lut,
+        lutIntensity: state.lutIntensity,
+        photos,
+        videoEl: mode === "video" ? sourceVideo : null,
+        videoName: currentVideoName,
+        videoFile: null,
+      }),
+    });
+  }
+  if ($("btnOpenCapCutHero")) $("btnOpenCapCutHero").onclick = () => window.CapCutStudio?.open(false);
+  if ($("btnOpenCapCutVid")) $("btnOpenCapCutVid").onclick = () => window.CapCutStudio?.open(true);
+
   // Native back-button handler (Android & iOS shells)
   window.NDLOnBack = function () {
-    const openModal = document.querySelector(".modal.visible");
+    const openModal = document.querySelector(".modal-backdrop.visible, .modal.visible");
     if (openModal) { openModal.classList.remove("visible"); return true; }
     const backBtn = $("btnBackHome");
     if (backBtn && backBtn.style.display !== "none") { backBtn.click(); return true; }

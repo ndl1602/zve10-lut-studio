@@ -182,6 +182,17 @@
               </div>
               <span class="hero-ai-dot">AI PRO</span>
             </button>
+
+            <button id="btnOpenCapCutHero" class="hero-card hero-card-tpl" style="border-color:rgba(56,189,248,0.45);background:linear-gradient(135deg,rgba(14,165,233,0.16),rgba(168,85,247,0.16));">
+              <div class="hero-ico-wrap" style="background:linear-gradient(135deg,#0ea5e9,#a855f7);">
+                <svg viewBox="0 0 24 24"><path d="M6 3l6 6 6-6"/><path d="M6 21l6-6 6 6"/><line x1="4" y1="12" x2="20" y2="12"/></svg>
+              </div>
+              <div class="hero-cam-copy">
+                <strong>CapCut Mini Studio</strong>
+                <small>Ghép nhiều Clip · Chuyển cảnh · Speed · AI Phụ đề Tiếng Việt · Beat Sync</small>
+              </div>
+              <span class="hero-ai-dot" style="background:linear-gradient(135deg,#0ea5e9,#8b5cf6);">PRO v3.5</span>
+            </button>
           </div>
 
           <div class="hero-sub-actions">
@@ -204,6 +215,7 @@
         <!-- CANVAS STAGE -->
         <div id="canvasWrap" class="canvas-wrap">
           <canvas id="mainCanvas"></canvas>
+          <canvas id="lrOverlayCanvas" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:19;"></canvas>
 
           <!-- BLACKMAGIC / LEICA PRO CAMERA TOP HUD -->
           <div id="camHud" class="cam-hud-bar">
@@ -432,6 +444,7 @@
           <label class="vid-chk"><input id="chkVidCinema" type="checkbox" /> 2.39:1</label>
           <label class="vid-chk"><input id="chkVidFade" type="checkbox" /> Fade</label>
           <button id="btnVidBgm" class="btn btn-sm" title="Ghép nhạc nền MP3 vào Video">+ Nhạc MP3</button>
+          <button id="btnOpenCapCutVid" class="btn btn-primary btn-sm" title="Mở CapCut Mini Studio ghép nhiều clip & AI phụ đề">✂️ CapCut Studio</button>
           <input id="vidBgmInput" type="file" accept="audio/*" hidden />
         </div>
         <div class="vid-fx-row">
@@ -450,6 +463,8 @@
         <button id="btnPickPhoto" class="btn btn-sm" title="Chấm sao ảnh ưng (phím P)">★ Chọn ảnh này</button>
         <button id="btnFilterPicked" class="btn btn-sm" title="Chỉ xem các ảnh đã chấm sao">Lọc ★ (0)</button>
         <button id="btnSyncAllLook" class="btn btn-sm" title="Áp công thức màu hiện tại sang toàn bộ ảnh trong album">Áp màu cả bộ</button>
+        <button id="btnLrCopySel" class="btn btn-sm" title="Copy chọn lọc thông số kiểu Lightroom Classic">📋 Copy chọn lọc</button>
+        <button id="btnLrPasteSel" class="btn btn-sm" style="display:none;" title="Dán thông số vừa copy vào ảnh hiện tại">📥 Dán</button>
       </div>
       <div id="filmstrip" class="filmstrip"></div>
     </section>
@@ -693,6 +708,59 @@
               <div class="slider-head"><span class="slider-label" data-reset="skyTemp">Màu Bầu trời</span><span id="val-skyTemp" class="slider-val">0</span></div>
               <input id="sl-skyTemp" class="slider-temp" type="range" min="-100" max="100" value="0" />
             </div>
+
+            <div style="border-top:1px solid rgba(255,255,255,0.08);margin-top:10px;padding-top:10px;">
+              <div style="font-size:11.5px;font-weight:700;color:#7dd3fc;margin-bottom:6px;">🎯 Mặt nạ Đa Vùng (Lightroom Pro — tối đa 3 vùng)</div>
+              <div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:6px;">
+                <button id="btnAddRadialMask" class="btn btn-sm">+ Vùng tròn</button>
+                <button id="btnAddLinearMask" class="btn btn-sm">+ Chuyển sắc</button>
+                <button id="btnToggleMaskDrag" class="btn btn-sm" title="Kéo chỉnh tâm và bán kính mặt nạ trực tiếp trên ảnh">✏️ Kéo trên ảnh</button>
+              </div>
+              <div id="lrMaskChips" style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:6px;"></div>
+              <div id="lrMaskControls" style="display:none;">
+                <div style="display:flex;gap:5px;margin-bottom:6px;">
+                  <button id="btnMaskInvert" class="btn btn-sm" style="flex:1;">🔄 Đảo ngược (Invert)</button>
+                  <button id="btnMaskDelete" class="btn btn-sm" style="color:#fca5a5;">🗑 Xóa vùng</button>
+                </div>
+                <div class="slider-row">
+                  <div class="slider-head"><span class="slider-label">Phơi sáng vùng</span><span id="val-maskExp" class="slider-val">0.0</span></div>
+                  <input id="sl-maskExp" type="range" min="-2" max="2" step="0.05" value="0" />
+                </div>
+                <div class="slider-row">
+                  <div class="slider-head"><span class="slider-label">Tương phản vùng</span><span id="val-maskCon" class="slider-val">0</span></div>
+                  <input id="sl-maskCon" type="range" min="-100" max="100" value="0" />
+                </div>
+                <div class="slider-row">
+                  <div class="slider-head"><span class="slider-label">Độ ấm vùng</span><span id="val-maskTemp" class="slider-val">0</span></div>
+                  <input id="sl-maskTemp" class="slider-temp" type="range" min="-100" max="100" value="0" />
+                </div>
+                <div class="slider-row">
+                  <div class="slider-head"><span class="slider-label">Bão hòa vùng</span><span id="val-maskSat" class="slider-val">0</span></div>
+                  <input id="sl-maskSat" type="range" min="-100" max="100" value="0" />
+                </div>
+                <div class="slider-row">
+                  <div class="slider-head"><span class="slider-label">Độ mềm viền (Feather)</span><span id="val-maskFeather" class="slider-val">58</span></div>
+                  <input id="sl-maskFeather" type="range" min="10" max="100" value="58" />
+                </div>
+              </div>
+            </div>
+          </div>
+        </details>
+
+        <!-- Lightroom Pro Healing / Spot Removal Brush -->
+        <details class="acc mob-group" data-group="light">
+          <summary>🩹 Xóa Mụn / Vật Thể (Healing)</summary>
+          <div class="acc-body">
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">
+              <button id="btnToggleHeal" class="btn btn-sm" style="flex:1;">🩹 Bật Cọ Xóa (Chạm vào ảnh)</button>
+              <button id="btnHealUndo" class="btn btn-sm" title="Hoàn tác chấm xóa cuối">↩</button>
+              <button id="btnHealClear" class="btn btn-sm" style="color:#fca5a5;" title="Xóa hết chấm sửa">🗑</button>
+            </div>
+            <div class="slider-row">
+              <div class="slider-head"><span class="slider-label">Cỡ đầu cọ</span><span id="val-healSize" class="slider-val">2.5%</span></div>
+              <input id="sl-healSize" type="range" min="8" max="80" value="25" />
+            </div>
+            <div id="healCountInfo" style="font-size:11px;color:#94a3b8;margin-top:4px;">Chạm trực tiếp vào mụn, rác nền hoặc dây điện trên ảnh để tự động vá mịn offline.</div>
           </div>
         </details>
 
@@ -831,9 +899,25 @@
         <details class="acc mob-group" data-group="crop">
           <summary>Cắt khung &amp; Xoay thẳng</summary>
           <div class="acc-body">
-            <div class="slider-row" style="margin-bottom:12px;">
+            <div class="slider-row" style="margin-bottom:8px;">
               <div class="slider-head"><span class="slider-label" data-reset="straighten">Xoay thẳng (°)</span><span id="val-straighten" class="slider-val">0.0°</span></div>
               <input id="sl-straighten" type="range" min="-15" max="15" step="0.5" value="0" />
+            </div>
+            <div class="slider-row">
+              <div class="slider-head"><span class="slider-label" data-reset="perspV">Phối cảnh dọc (Transform V)</span><span id="val-perspV" class="slider-val">0</span></div>
+              <input id="sl-perspV" type="range" min="-40" max="40" value="0" />
+            </div>
+            <div class="slider-row">
+              <div class="slider-head"><span class="slider-label" data-reset="perspH">Phối cảnh ngang (Transform H)</span><span id="val-perspH" class="slider-val">0</span></div>
+              <input id="sl-perspH" type="range" min="-40" max="40" value="0" />
+            </div>
+            <div class="slider-row" style="margin-bottom:10px;">
+              <div class="slider-head"><span class="slider-label" data-reset="lensDistort">Sửa méo ống kính (Distortion)</span><span id="val-lensDistort" class="slider-val">0</span></div>
+              <input id="sl-lensDistort" type="range" min="-40" max="40" value="0" />
+            </div>
+            <div style="display:flex;gap:6px;margin-bottom:10px;">
+              <button id="btnFlipH" class="btn btn-sm" style="flex:1;">⇄ Lật ngang</button>
+              <button id="btnFlipV" class="btn btn-sm" style="flex:1;">⇅ Lật dọc</button>
             </div>
             <div id="cropGrid" class="crop-grid">
               <button class="profile-btn active" data-crop="original">Gốc</button>
@@ -1185,13 +1269,38 @@
   <!-- TOAST -->
   <div id="toast" class="toast"></div>
 
-  <script src="./luts.js?v=12.0"></script>
-  <script src="./lightroom-pack.js?v=12.0"></script>
-  <script src="./webgl.js?v=12.0"></script>
-  <script src="./curve.js?v=12.0"></script>
-  <script src="./ai.js?v=12.0"></script>
-  <script src="./watermark.js?v=12.0"></script>
-  <script src="./templates.js?v=12.0"></script>
-  <script src="./app.js?v=12.0"></script>
+  <!-- LIGHTROOM SELECTIVE COPY SETTINGS MODAL -->
+  <div id="copySelModal" class="modal-backdrop">
+    <div class="modal" style="max-width:420px;">
+      <h3>📋 Copy Thông Số Chọn Lọc (Lightroom Pro)</h3>
+      <p style="font-size:12px;color:#94a3b8;margin-top:0;">Chọn nhóm thông số muốn sao chép từ ảnh hiện tại để dán sang ảnh khác hoặc toàn bộ album:</p>
+      <div id="copySelChecks" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0;font-size:12.5px;">
+        <label><input type="checkbox" value="lut" checked /> 🎨 LUT &amp; Log</label>
+        <label><input type="checkbox" value="light" checked /> ☀️ Ánh sáng (Light)</label>
+        <label><input type="checkbox" value="color" checked /> 🌈 Màu sắc &amp; HSL</label>
+        <label><input type="checkbox" value="curveGrading" checked /> 📈 Curve &amp; Film</label>
+        <label><input type="checkbox" value="portrait" checked /> 👤 Chân dung &amp; Da</label>
+        <label><input type="checkbox" value="detail" checked /> 🔍 Nét &amp; Khử nhiễu</label>
+        <label><input type="checkbox" value="masks" /> 🎯 Mặt nạ vùng</label>
+        <label><input type="checkbox" value="geometry" /> 📐 Crop &amp; Phối cảnh</label>
+      </div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;">
+        <button id="btnCloseCopySel" class="btn btn-sm">Đóng</button>
+        <button id="btnDoCopySel" class="btn btn-primary btn-sm">📋 Sao chép</button>
+        <button id="btnDoCopyAllPhotos" class="btn btn-sm" style="border-color:#38bdf8;color:#7dd3fc;">✨ Áp thẳng cả bộ</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="./luts.js?v=13.0"></script>
+  <script src="./lightroom-pack.js?v=13.0"></script>
+  <script src="./webgl.js?v=13.0"></script>
+  <script src="./curve.js?v=13.0"></script>
+  <script src="./ai.js?v=13.0"></script>
+  <script src="./watermark.js?v=13.0"></script>
+  <script src="./templates.js?v=13.0"></script>
+  <script src="./lr-pro.js?v=13.0"></script>
+  <script src="./capcut-studio.js?v=13.0"></script>
+  <script src="./app.js?v=13.0"></script>
 </body>
 </html>

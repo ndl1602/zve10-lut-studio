@@ -30,10 +30,15 @@ window.WebGLStudio = (() => {
     uniform vec2 u_texSize;
     uniform float u_skipSpatial;
 
-    // Geometry & Lens
+    // Geometry & Lens (Lightroom Transform + Lens Correction)
     uniform float u_straighten;
     uniform float u_kit1650Fix;
     uniform float u_caFix;
+    uniform float u_perspV;
+    uniform float u_perspH;
+    uniform float u_lensDistort;
+    uniform float u_flipH;
+    uniform float u_flipV;
 
     // Portrait Beauty & Bokeh
     uniform float u_bokehAmt;
@@ -53,20 +58,35 @@ window.WebGLStudio = (() => {
 
     vec2 computeUV(vec2 uv) {
       vec2 p = uv;
-      if (abs(u_straighten) > 0.0005 && u_skipSpatial < 0.5) {
-        float asp = u_texSize.x / max(u_texSize.y, 1.0);
-        float c = cos(u_straighten);
-        float s = sin(u_straighten);
-        float zoom = max(abs(c) + abs(s) / asp, abs(c) + abs(s) * asp);
-        vec2 ctr = (p - 0.5) / zoom;
-        ctr.x *= asp;
-        vec2 rot = vec2(ctr.x * c - ctr.y * s, ctr.x * s + ctr.y * c);
-        rot.x /= asp;
-        p = rot + 0.5;
-      }
-      if (u_kit1650Fix > 0.5 && u_skipSpatial < 0.5) {
-        vec2 d = (p - 0.5) * 2.0;
-        p = 0.5 + (d * (1.0 - 0.032 * dot(d, d))) * 0.484;
+      if (u_flipH > 0.5) p.x = 1.0 - p.x;
+      if (u_flipV > 0.5) p.y = 1.0 - p.y;
+      if (u_skipSpatial < 0.5) {
+        if (abs(u_perspV) > 0.001 || abs(u_perspH) > 0.001) {
+          vec2 c = (p - 0.5) * 2.0;
+          float fit = 1.0 - (abs(u_perspV) + abs(u_perspH)) * 0.48;
+          c *= max(fit, 0.55);
+          float w = 1.0 + c.y * u_perspV * 0.55 + c.x * u_perspH * 0.55;
+          c /= max(w, 0.35);
+          p = c * 0.5 + 0.5;
+        }
+        if (abs(u_straighten) > 0.0005) {
+          float asp = u_texSize.x / max(u_texSize.y, 1.0);
+          float c = cos(u_straighten);
+          float s = sin(u_straighten);
+          float zoom = max(abs(c) + abs(s) / asp, abs(c) + abs(s) * asp);
+          vec2 ctr = (p - 0.5) / zoom;
+          ctr.x *= asp;
+          vec2 rot = vec2(ctr.x * c - ctr.y * s, ctr.x * s + ctr.y * c);
+          rot.x /= asp;
+          p = rot + 0.5;
+        }
+        float kDist = u_lensDistort + (u_kit1650Fix > 0.5 ? -0.064 : 0.0);
+        if (abs(kDist) > 0.001) {
+          vec2 d = (p - 0.5) * 2.0;
+          float r2 = dot(d, d);
+          float sc = kDist < 0.0 ? (1.0 / max(1.0 + kDist * 0.48, 0.65)) : (1.0 / (1.0 + kDist * 0.65));
+          p = 0.5 + (d * (1.0 + kDist * 0.35 * r2)) * (0.5 * sc);
+        }
       }
       return clamp(p, 0.0005, 0.9995);
     }
@@ -270,6 +290,17 @@ window.WebGLStudio = (() => {
     uniform vec2 u_bokehCenter;
     uniform float u_skyExp;
     uniform float u_skyTemp;
+    // Lightroom Pro Multi-Region Masks (3 interactive Radial/Linear masks with Invert)
+    uniform float u_maskActive;
+    uniform vec4 u_m0Geo;
+    uniform vec4 u_m0Meta;
+    uniform vec4 u_m0Adj;
+    uniform vec4 u_m1Geo;
+    uniform vec4 u_m1Meta;
+    uniform vec4 u_m1Adj;
+    uniform vec4 u_m2Geo;
+    uniform vec4 u_m2Meta;
+    uniform vec4 u_m2Adj;
 
     uniform float u_mist;
     uniform float u_halation;
@@ -449,6 +480,43 @@ window.WebGLStudio = (() => {
           float spot = 1.0 - smoothstep(0.18, 0.72, length((v_tex - u_bokehCenter) * vec2(asp, 1.0)));
           color = clamp(color * pow(2.0, u_radialExp * 0.65 * spot - u_radialExp * 0.25 * (1.0 - spot)), 0.0, 1.0);
         }
+        if (u_maskActive > 0.5) {
+          float aspM = u_texSize.x / max(u_texSize.y, 1.0);
+          for (int mi = 0; mi < 3; mi++) {
+            vec4 geo = mi == 0 ? u_m0Geo : (mi == 1 ? u_m1Geo : u_m2Geo);
+            vec4 meta = mi == 0 ? u_m0Meta : (mi == 1 ? u_m1Meta : u_m2Meta);
+            vec4 adj = mi == 0 ? u_m0Adj : (mi == 1 ? u_m1Adj : u_m2Adj);
+            if (meta.w > 0.5) {
+              float wMask = 0.0;
+              float feather = clamp(meta.y, 0.05, 1.0);
+              if (meta.x < 0.5) {
+                // Radial ellipse mask: geo = (cx, cy, rx, ry)
+                vec2 dv = (v_tex - geo.xy) / max(geo.zw, vec2(0.03));
+                dv.x *= aspM / max(aspM, 1.0);
+                float dist = length(dv);
+                wMask = 1.0 - smoothstep(max(0.0, 1.0 - feather), 1.0 + feather * 0.35, dist);
+              } else {
+                // Linear gradient mask: geo = (x0, y0, x1, y1)
+                vec2 a = geo.xy;
+                vec2 ab = geo.zw - geo.xy;
+                float len2 = max(dot(ab, ab), 0.0004);
+                float t = clamp(dot(v_tex - a, ab) / len2, 0.0, 1.0);
+                wMask = 1.0 - smoothstep(0.0, max(feather, 0.12), t);
+              }
+              if (meta.z > 0.5) wMask = 1.0 - wMask;
+              if (wMask > 0.001) {
+                if (abs(adj.x) > 0.001) color *= pow(2.0, adj.x * wMask);
+                if (abs(adj.y) > 0.001) color = (color - 0.5) * (1.0 + adj.y * 0.75 * wMask) + 0.5;
+                if (abs(adj.z) > 0.001) { color.r += adj.z * 0.14 * wMask; color.b -= adj.z * 0.14 * wMask; }
+                if (abs(adj.w) > 0.001) {
+                  float ml = dot(color, vec3(0.2126, 0.7152, 0.0722));
+                  color = mix(vec3(ml), color, 1.0 + adj.w * wMask);
+                }
+                color = clamp(color, 0.0, 1.0);
+              }
+            }
+          }
+        }
       }
 
       // 8. 6-Band HSL Color Mixer & Lightroom 3-Way Color Grading
@@ -604,6 +672,7 @@ window.WebGLStudio = (() => {
       this.us = {};
       for (const n of [
         "u_image", "u_texSize", "u_skipSpatial", "u_straighten", "u_kit1650Fix", "u_caFix",
+        "u_perspV", "u_perspH", "u_lensDistort", "u_flipH", "u_flipV",
         "u_bokehAmt", "u_bokehRadius", "u_bokehCenter", "u_bokehLight",
         "u_skinSmooth", "u_skinBright", "u_skinRosy", "u_faceLight", "u_eyeSparkle",
         "u_denoise", "u_sharpen", "u_clarity",
@@ -621,6 +690,10 @@ window.WebGLStudio = (() => {
         "u_splitShadow", "u_splitShadowAmt", "u_splitMid", "u_splitMidAmt", "u_splitHigh", "u_splitHighAmt",
         "u_sonySkinFix", "u_calRedHue", "u_calBlueSat", "u_ortonGlow", "u_clippingWarn",
         "u_radialExp", "u_bokehCenter", "u_skyExp", "u_skyTemp",
+        "u_maskActive",
+        "u_m0Geo", "u_m0Meta", "u_m0Adj",
+        "u_m1Geo", "u_m1Meta", "u_m1Adj",
+        "u_m2Geo", "u_m2Meta", "u_m2Adj",
         "u_mist", "u_halation", "u_fade", "u_vignette", "u_grain", "u_time",
         "u_splitPos", "u_splitEnabled", "u_showOriginal", "u_skipSpatial", "u_useOrigSrc",
       ]) {
@@ -763,6 +836,11 @@ window.WebGLStudio = (() => {
       const gl = this.gl;
       const hasSpatialWork =
         Math.abs(state.straighten || 0) > 0.01 ||
+        Math.abs(state.perspV || 0) > 0.01 ||
+        Math.abs(state.perspH || 0) > 0.01 ||
+        Math.abs(state.lensDistort || 0) > 0.01 ||
+        !!state.flipH ||
+        !!state.flipV ||
         !!state.kit1650Fix ||
         (state.caFix || 0) > 0 ||
         (state.bokehAmt || 0) > 0 ||
@@ -792,6 +870,11 @@ window.WebGLStudio = (() => {
         gl.uniform1f(this.us.u_straighten, ((state.straighten || 0) * Math.PI) / 180.0);
         gl.uniform1f(this.us.u_kit1650Fix, state.kit1650Fix ? 1.0 : 0.0);
         gl.uniform1f(this.us.u_caFix, (state.caFix || 0) / 100.0);
+        gl.uniform1f(this.us.u_perspV, (state.perspV || 0) / 100.0);
+        gl.uniform1f(this.us.u_perspH, (state.perspH || 0) / 100.0);
+        gl.uniform1f(this.us.u_lensDistort, (state.lensDistort || 0) / 100.0);
+        gl.uniform1f(this.us.u_flipH, state.flipH ? 1.0 : 0.0);
+        gl.uniform1f(this.us.u_flipV, state.flipV ? 1.0 : 0.0);
 
         gl.uniform1f(this.us.u_bokehAmt, (state.bokehAmt || 0) / 100.0);
         gl.uniform1f(this.us.u_bokehRadius, (state.bokehRadius ?? 36) / 100.0);
@@ -884,6 +967,18 @@ window.WebGLStudio = (() => {
       gl.uniform2f(this.uc.u_bokehCenter, state.bokehX ?? 0.5, state.bokehY ?? 0.42);
       gl.uniform1f(this.uc.u_skyExp, (state.skyExp || 0) / 100.0);
       gl.uniform1f(this.uc.u_skyTemp, (state.skyTemp || 0) / 100.0);
+
+      const masks = Array.isArray(state.masks) ? state.masks : [];
+      let anyMask = 0.0;
+      for (let mi = 0; mi < 3; mi++) {
+        const m = masks[mi];
+        const enabled = !!(m && m.enabled !== false && (Math.abs(m.exposure || 0) > 0.005 || Math.abs(m.contrast || 0) > 0.5 || Math.abs(m.temp || 0) > 0.5 || Math.abs(m.sat || 0) > 0.5));
+        if (enabled) anyMask = 1.0;
+        gl.uniform4f(this.uc[`u_m${mi}Geo`], m?.x ?? 0.5, m?.y ?? 0.45, m?.rx ?? 0.28, m?.ry ?? 0.28);
+        gl.uniform4f(this.uc[`u_m${mi}Meta`], m?.type === "linear" ? 1.0 : 0.0, (m?.feather ?? 55) / 100.0, m?.invert ? 1.0 : 0.0, enabled ? 1.0 : 0.0);
+        gl.uniform4f(this.uc[`u_m${mi}Adj`], Number(m?.exposure || 0), (m?.contrast || 0) / 100.0, (m?.temp || 0) / 100.0, (m?.sat || 0) / 100.0);
+      }
+      gl.uniform1f(this.uc.u_maskActive, anyMask);
 
       gl.uniform1f(this.uc.u_mist, (state.mist || 0) / 100.0);
       gl.uniform1f(this.uc.u_halation, (state.halation || 0) / 100.0);

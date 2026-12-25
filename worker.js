@@ -198,7 +198,74 @@ export default {
     }
 
     if (path === "/api/health" && request.method === "GET") {
-      return jsonResp({ ok: true, app: "NDL Studio PRO", version: "3.0.0", luts: 449, presets: 300, logs: 16 });
+      return jsonResp({ ok: true, app: "NDL Studio PRO", version: "3.5.0", luts: 449, presets: 300, logs: 16 });
+    }
+
+    // --- 0. CAPCUT AI AUTO-CAPTIONS (Cloudflare Workers AI @cf/openai/whisper) ---
+    if (path === "/api/ai/transcribe" && request.method === "POST") {
+      if (!env.AI) return jsonResp({ ok: false, error: "AI chưa sẵn sàng." }, 503);
+      try {
+        const ctype = (request.headers.get("content-type") || "").toLowerCase();
+        let audioBytes = null;
+        let durationSec = Number(url.searchParams.get("dur") || 0);
+        if (ctype.includes("application/json")) {
+          const body = await request.json().catch(() => ({}));
+          durationSec = Number(body.duration || durationSec || 0);
+          const b64 = String(body.audioBase64 || "").replace(/^data:[^,]+,/, "");
+          if (b64) {
+            const bin = atob(b64);
+            audioBytes = new Uint8Array(bin.length);
+            for (let i = 0; i < bin.length; i++) audioBytes[i] = bin.charCodeAt(i);
+          }
+        } else {
+          const buf = await request.arrayBuffer();
+          if (buf.byteLength > 0 && buf.byteLength <= 12 * 1024 * 1024) {
+            audioBytes = new Uint8Array(buf);
+          }
+        }
+        if (!audioBytes || audioBytes.byteLength < 100) {
+          return jsonResp({ ok: false, error: "Không có dữ liệu âm thanh để nhận diện." }, 400);
+        }
+        const res = await env.AI.run("@cf/openai/whisper", {
+          audio: Array.from(audioBytes),
+        });
+        const fullText = String(res?.text || "").trim();
+        const rawWords = Array.isArray(res?.words) ? res.words : [];
+        let segments = [];
+        if (rawWords.length > 0) {
+          let cur = { start: rawWords[0].start || 0, end: rawWords[0].end || 1.2, words: [] };
+          for (const w of rawWords) {
+            const txt = String(w.word || "").trim();
+            if (!txt) continue;
+            if (cur.words.length >= 6 || (w.start - cur.start) > 2.8) {
+              segments.push({ start: +cur.start.toFixed(2), end: +cur.end.toFixed(2), text: cur.words.join(" ") });
+              cur = { start: w.start || cur.end, end: w.end || (cur.end + 1.2), words: [txt] };
+            } else {
+              cur.words.push(txt);
+              cur.end = w.end || cur.end + 0.35;
+            }
+          }
+          if (cur.words.length > 0) {
+            segments.push({ start: +cur.start.toFixed(2), end: +cur.end.toFixed(2), text: cur.words.join(" ") });
+          }
+        } else if (fullText) {
+          const chunks = fullText.split(/(?<=[.!?,;])\s+|\s+/).reduce((acc, word) => {
+            if (!acc.length || acc[acc.length - 1].split(" ").length >= 6) acc.push(word);
+            else acc[acc.length - 1] += " " + word;
+            return acc;
+          }, []);
+          const totalDur = durationSec > 0.5 ? durationSec : Math.max(3, chunks.length * 2.2);
+          const step = totalDur / Math.max(1, chunks.length);
+          segments = chunks.map((t, i) => ({
+            start: +(i * step).toFixed(2),
+            end: +((i + 1) * step).toFixed(2),
+            text: t.trim(),
+          }));
+        }
+        return jsonResp({ ok: true, text: fullText, segments });
+      } catch (err) {
+        return jsonResp({ ok: false, error: "Lỗi nhận diện giọng nói AI: " + err.message }, 500);
+      }
     }
 
     // --- 1. REAL CLOUD AI: GENERATIVE VIDEO TEMPLATE BLUEPRINT ---
