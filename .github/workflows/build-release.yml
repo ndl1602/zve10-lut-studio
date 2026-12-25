@@ -151,16 +151,19 @@ jobs:
           fi
 
       - name: Upload Packages to LuongAI Store Cloudflare KV (STORE_KV)
-        if: ${{ secrets.CLOUDFLARE_API_TOKEN != '' && secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           STORE_KV_ID: "66ed79aa7ac24002a5d8cd420ecbb897"
         run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "Skipping KV upload: Cloudflare secrets not configured."
+            exit 0
+          fi
           npx -y wrangler@latest kv key put --namespace-id "$STORE_KV_ID" --remote "apk:NDLStudio_v3.0_Android_Lite.apk" --path "release-assets/NDLStudio_v3.0_Android_Lite.apk"
           npx -y wrangler@latest kv key put --namespace-id "$STORE_KV_ID" --remote "apk:NDLStudio_v3.0_Android_Pro.apk"  --path "release-assets/NDLStudio_v3.0_Android_Pro.apk"
           npx -y wrangler@latest kv key put --namespace-id "$STORE_KV_ID" --remote "ipa:NDLStudio_v3.0_iOS.ipa"          --path "release-assets/NDLStudio_v3.0_iOS.ipa"
           npx -y wrangler@latest kv key put --namespace-id "$STORE_KV_ID" --remote "exe:NDLStudio_v3.0_Windows.exe"      --path "release-assets/NDLStudio_v3.0_Windows.exe"
-          # Also refresh legacy v2.5 KV keys so existing customers immediately receive the fixed v3.0 APK
+          # Refresh legacy v2.5 KV keys so existing buyers immediately receive the fixed v3.0 APKs
           npx -y wrangler@latest kv key put --namespace-id "$STORE_KV_ID" --remote "apk:NDLStudio_v2.5_Android_Lite.apk" --path "release-assets/NDLStudio_v3.0_Android_Lite.apk"
           npx -y wrangler@latest kv key put --namespace-id "$STORE_KV_ID" --remote "apk:NDLStudio_v2.5_Android_Pro.apk"  --path "release-assets/NDLStudio_v3.0_Android_Pro.apk"
