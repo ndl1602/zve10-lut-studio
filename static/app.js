@@ -474,14 +474,15 @@
     }
   }
 
-  function triggerAiAutoEnhance() {
-    if (!renderer.hasImage) {
-      showToast("Hãy mở ảnh hoặc video trước khi dùng AI Auto!");
-      return;
+  function applyAiGradePatch(patch) {
+    if (!patch) return;
+    const clean = { ...patch };
+    const devFix = clean.deviceFix;
+    delete clean.deviceFix;
+    Object.assign(state, clean);
+    if (devFix && devFix !== "none" && window.LightroomPack) {
+      window.LightroomPack.applyDeviceToolkitToState(devFix, state);
     }
-    runAiAnalysisOnCurrentMedia();
-    const patch = window.AIStudio.computeAutoEnhance(lastAiStats);
-    Object.assign(state, patch);
     renderer.setProfileLUT(getActiveProfileLUT());
     renderer.setCreativeLUT(getActiveCreativeLUT());
     syncSlidersFromState();
@@ -489,15 +490,98 @@
     renderLutGrid();
     renderNow();
     pushHistory();
-    showToast(
-      lastAiStats?.isLikelySLog
-        ? "✨ AI phát hiện S-Log & đã tự cân màu + làm nét!"
-        : "✨ AI đã tự động cân bằng sáng, màu & làm nét!"
-    );
+  }
+
+  function renderAiMasterCard(result, activeIdx = 0) {
+    const card = $("aiMasterCard");
+    if (!card || !result) return;
+    card.style.display = "block";
+    if ($("aiMasterBadge")) {
+      $("aiMasterBadge").textContent = result.aiPowered
+        ? (result.vision ? `👁 ${result.model}` : `🤖 ${result.model}`)
+        : "⚡ AI 429-LUT";
+    }
+    if ($("aiMasterScene")) $("aiMasterScene").textContent = result.scene || "";
+    if ($("aiMasterReason")) $("aiMasterReason").textContent = result.reason || "";
+    const wrap = $("aiMasterVariants");
+    if (!wrap) return;
+    wrap.innerHTML = "";
+    (result.variants || []).forEach((v, idx) => {
+      const btn = document.createElement("button");
+      btn.className = "ai-variant-btn" + (idx === activeIdx ? " active" : "");
+      btn.innerHTML = `<div class="ai-variant-title"><span>${v.label}</span><span style="color:#6ee7b7;">${v.lutIntensity || 80}%</span></div><div class="ai-variant-sub">🎨 ${v.lutName || v.lut}${v.note ? " · " + v.note : ""}</div>`;
+      btn.onclick = () => {
+        applyAiGradePatch(v.patch);
+        wrap.querySelectorAll(".ai-variant-btn").forEach((b, i) => b.classList.toggle("active", i === idx));
+        showToast(`✨ Đã chuyển sang: ${v.label} (${v.lutName || v.lut})`);
+      };
+      wrap.appendChild(btn);
+    });
+  }
+
+  let aiAutoRunSeq = 0;
+  async function triggerAiAutoEnhance() {
+    if (!renderer.hasImage) {
+      showToast("Hãy mở ảnh hoặc video trước khi dùng AI Auto!");
+      return;
+    }
+    const seq = ++aiAutoRunSeq;
+    runAiAnalysisOnCurrentMedia();
+    const src = mode === "video" ? sourceVideo : (photos[activePhotoIdx]?.img || mainCanvas);
+    const camHint = $("expModel")?.value || $("exifPill")?.textContent || "auto";
+
+    // Step 1 (0ms): Instant On-Device 429-LUT Auto-Master (zero waiting!)
+    const instant = window.AIStudio.buildAutoMaster(lastAiStats, window.LUTEngine.BUILTIN_LUTS, "", camHint);
+    applyAiGradePatch(instant.patch);
+    renderAiMasterCard({ ...instant, aiPowered: false, model: "Đang quét Vision AI..." }, 0);
+    if ($("aiMasterBadge")) $("aiMasterBadge").textContent = "⏳ Đang quét Vision AI...";
+    showToast("✨ AI đã chọn LUT & cân sáng tức thì — đang tinh chỉnh bằng Vision AI...");
+
+    // Step 2 (~1.5s): Upgrade via Frontier Multimodal Vision AI seeing the actual photo pixels!
+    try {
+      const cloud = await window.AIStudio.requestCloudAiGrade(
+        "",
+        lastAiStats,
+        window.LUTEngine.BUILTIN_LUTS,
+        { source: src, cameraHint: camHint }
+      );
+      if (seq !== aiAutoRunSeq) return;
+      applyAiGradePatch(cloud.patch);
+      renderAiMasterCard(cloud, 0);
+      showToast(cloud.aiPowered ? `👁 ${cloud.model}: ${cloud.reason}` : `✨ ${cloud.reason}`);
+    } catch (_) {
+      if (seq === aiAutoRunSeq) renderAiMasterCard({ ...instant, aiPowered: false }, 0);
+    }
   }
 
   $("btnAiAuto").onclick = triggerAiAutoEnhance;
   $("btnAiTop").onclick = triggerAiAutoEnhance;
+
+  if ($("btnGeminiKey")) {
+    const syncGemBtn = () => {
+      const has = !!localStorage.getItem("ndl_gemini_key");
+      $("btnGeminiKey").style.borderColor = has ? "rgba(16,185,129,0.65)" : "";
+      $("btnGeminiKey").style.color = has ? "#6ee7b7" : "";
+      $("btnGeminiKey").textContent = has ? "🔑 Gemini ✓" : "🔑 Gemini";
+    };
+    syncGemBtn();
+    $("btnGeminiKey").onclick = () => {
+      const cur = localStorage.getItem("ndl_gemini_key") || "";
+      const val = prompt(
+        "Nhập Google Gemini API Key (tùy chọn) để nâng cấp lên Gemini Helium Vision.\nĐể trống rồi bấm OK để dùng Cloudflare Vision AI miễn phí mặc định:",
+        cur
+      );
+      if (val === null) return;
+      if (val.trim()) {
+        localStorage.setItem("ndl_gemini_key", val.trim());
+        showToast("🔑 Đã lưu Gemini Key — AI sẽ dùng Google Gemini Helium Vision!");
+      } else {
+        localStorage.removeItem("ndl_gemini_key");
+        showToast("Đã chuyển về Cloudflare Vision AI miễn phí mặc định.");
+      }
+      syncGemBtn();
+    };
+  }
 
   document.querySelectorAll("[data-aimode]").forEach((btn) => {
     btn.onclick = () => {
@@ -4207,25 +4291,21 @@
       btn.textContent = "Đang nghĩ...";
       try {
         const src = mode === "video" ? sourceVideo : (photos[activePhotoIdx]?.img || mainCanvas);
+        const camHint = $("expModel")?.value || $("exifPill")?.textContent || "auto";
         const stats = lastAiStats || window.AIStudio.analyzeSource(src);
-        const { patch, reason, aiPowered } = await window.AIStudio.requestCloudAiGrade(
+        const result = await window.AIStudio.requestCloudAiGrade(
           promptText,
           stats,
-          window.LUTEngine.BUILTIN_LUTS
+          window.LUTEngine.BUILTIN_LUTS,
+          { source: src, cameraHint: camHint }
         );
-        Object.assign(state, patch);
-        renderer.setProfileLUT(getActiveProfileLUT());
-        renderer.setCreativeLUT(getActiveCreativeLUT());
-        syncSlidersFromState();
-        renderProfiles();
-        renderLutGrid();
-        renderNow();
-        pushHistory();
+        applyAiGradePatch(result.patch);
+        renderAiMasterCard(result, 0);
         if ($("aiGradeReason")) {
-          $("aiGradeReason").textContent = (aiPowered ? "🤖 Cloud AI: " : "✨ AI: ") + reason;
+          $("aiGradeReason").textContent = (result.aiPowered ? `👁 ${result.model}: ` : "✨ AI: ") + result.reason;
           $("aiGradeReason").style.display = "block";
         }
-        showToast((aiPowered ? "🤖 Cloud AI: " : "✨ ") + reason);
+        showToast((result.aiPowered ? `👁 ${result.model}: ` : "✨ ") + result.reason);
       } finally {
         btn.disabled = false;
         btn.textContent = "Chỉnh";

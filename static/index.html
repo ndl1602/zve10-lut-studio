@@ -483,14 +483,27 @@
           </div>
           <button id="btnAiAuto" class="btn btn-ai" style="width:100%; margin-bottom:8px;">
             <svg class="ic" viewBox="0 0 24 24"><path d="M12 3l1.9 5.8L20 10.7l-6.1 1.9L12 18.4l-1.9-5.8L4 10.7l6.1-1.9z"/></svg>
-            <span>AI Tự động cân màu &amp; sáng</span>
+            <span>AI Vision Tự Tối Ưu Toàn Diện (LUT + Thông số)</span>
           </button>
 
-          <!-- REAL CLOUD LLM AI COLORIST PROMPT BAR -->
+          <!-- AI VISION AUTO-MASTER RESULT & 3 CURATED 1-TAP VARIANTS -->
+          <div id="aiMasterCard" class="ai-master-card" style="display:none;">
+            <div class="ai-master-head">
+              <span id="aiMasterBadge" class="ai-master-badge">✨ AI Vision</span>
+              <span id="aiMasterScene" class="ai-master-scene"></span>
+            </div>
+            <div id="aiMasterReason" class="ai-master-reason"></div>
+            <div id="aiMasterVariants" class="ai-master-variants"></div>
+          </div>
+
+          <!-- REAL CLOUD VISION AI COLORIST PROMPT BAR -->
           <div class="ai-prompt-box">
-            <div class="ai-sub-lbl" style="margin-top:0;">✨ AI Chỉnh Màu Theo Yêu Cầu &amp; Môi Trường</div>
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:5px;">
+              <div class="ai-sub-lbl" style="margin:0;">✨ Ra Lệnh Cho AI Vision Chỉnh Màu</div>
+              <button id="btnGeminiKey" class="btn btn-sm" style="padding:1px 6px; font-size:10px;" title="Tùy chọn nhập Google Gemini API Key để nâng cấp lên Gemini Helium Vision">🔑 Gemini</button>
+            </div>
             <div style="display:flex; gap:5px;">
-              <input id="aiColorPrompt" type="text" class="lut-search" style="margin:0; flex:1; height:29px;" placeholder="VD: phim Nhật trong trẻo, ấm nắng chiều..." />
+              <input id="aiColorPrompt" type="text" class="lut-search" style="margin:0; flex:1; height:29px;" placeholder="VD: phim Nhật trong trẻo, ấm nắng chiều, tạp chí sang..." />
               <button id="btnAiPromptGrade" class="btn btn-ai btn-sm" style="height:29px;">Chỉnh</button>
             </div>
             <div id="aiGradeReason" class="ai-grade-reason" style="display:none;"></div>
@@ -1127,7 +1140,7 @@
 
       <div class="lr-pack-hero">
         <button id="btnLrDlAllXmp" class="btn btn-primary" style="width:100%;">⬇ Tải 300 Preset Lightroom (.zip · .xmp)</button>
-        <button id="btnLrDlAllCube" class="btn" style="width:100%; border-color:rgba(16,185,129,0.45); color:#6ee7b7;">⬇ Tải 264 LUT CapCut/ĐT (.zip · 17³)</button>
+        <button id="btnLrDlAllCube" class="btn" style="width:100%; border-color:rgba(16,185,129,0.45); color:#6ee7b7;">⬇ Tải 264 LUT (.zip · 17³)</button>
       </div>
 
       <div class="lr-pack-tabs">
@@ -1172,13 +1185,13 @@
   <!-- TOAST -->
   <div id="toast" class="toast"></div>
 
-  <script src="./luts.js?v=10.0"></script>
-  <script src="./lightroom-pack.js?v=10.0"></script>
-  <script src="./webgl.js?v=10.0"></script>
-  <script src="./curve.js?v=10.0"></script>
-  <script src="./ai.js?v=10.0"></script>
-  <script src="./watermark.js?v=10.0"></script>
-  <script src="./templates.js?v=10.0"></script>
-  <script src="./app.js?v=10.0"></script>
+  <script src="./luts.js?v=11.0"></script>
+  <script src="./lightroom-pack.js?v=11.0"></script>
+  <script src="./webgl.js?v=11.0"></script>
+  <script src="./curve.js?v=11.0"></script>
+  <script src="./ai.js?v=11.0"></script>
+  <script src="./watermark.js?v=11.0"></script>
+  <script src="./templates.js?v=11.0"></script>
+  <script src="./app.js?v=11.0"></script>
 </body>
 </html>

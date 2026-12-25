@@ -601,6 +601,30 @@ details.acc:not([open]) > summary::after { transform: rotate(-45deg); }
 .lr-pack-row-title { font-size: 12px; font-weight: 600; color: var(--text-0); }
 .lr-pack-row-desc { font-size: 10.5px; color: var(--text-2); margin-top: 2px; line-height: 1.35; }
 .lr-pack-row-btns { display: flex; gap: 5px; flex-shrink: 0; }
+.ai-master-card {
+  margin-bottom: 9px;
+  padding: 9px 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(16, 185, 129, 0.35);
+  background: linear-gradient(145deg, rgba(16, 185, 129, 0.09), rgba(14, 165, 233, 0.06));
+}
+.ai-master-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 4px; }
+.ai-master-badge {
+  font-size: 9.5px; font-weight: 700; padding: 2px 6px; border-radius: 999px;
+  background: rgba(16, 185, 129, 0.22); color: #6ee7b7; letter-spacing: 0.2px;
+}
+.ai-master-scene { font-size: 10.5px; font-weight: 600; color: var(--text-0); }
+.ai-master-reason { font-size: 10.5px; color: var(--text-1); line-height: 1.4; margin-bottom: 7px; }
+.ai-master-variants { display: flex; flex-direction: column; gap: 5px; }
+.ai-variant-btn {
+  text-align: left; padding: 6px 8px; border-radius: 7px;
+  border: 1px solid var(--border); background: var(--bg-stage); color: var(--text-0);
+  cursor: pointer; transition: border-color 0.14s, background 0.14s;
+}
+.ai-variant-btn:hover { border-color: rgba(110, 231, 183, 0.55); background: var(--bg-elevated); }
+.ai-variant-btn.active { border-color: #10b981; background: rgba(16, 185, 129, 0.14); }
+.ai-variant-title { display: flex; justify-content: space-between; font-size: 11px; font-weight: 700; }
+.ai-variant-sub { font-size: 10px; color: var(--text-2); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .btn-zve-pill {
   border-color: rgba(56, 189, 248, 0.42);
   background: rgba(14, 165, 233, 0.12);

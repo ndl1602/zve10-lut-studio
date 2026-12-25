@@ -10,7 +10,7 @@ const JSON_HEADERS = {
   "Content-Type": "application/json; charset=utf-8",
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, X-Filename",
+  "Access-Control-Allow-Headers": "Content-Type, X-Filename, X-Gemini-Key",
 };
 
 function jsonResp(data, status = 200) {
@@ -55,6 +55,87 @@ async function runWorkersLLM(env, systemPrompt, userPrompt, maxTokens = 700) {
     } catch (_) {}
   }
   return null;
+}
+
+// Tier 1: Google Gemini Frontier Multimodal Vision (Interactions API v1: gemini-helium -> gemini-4-neon)
+async function runGeminiVision(apiKey, systemPrompt, userPrompt, imageBase64) {
+  if (!apiKey) return null;
+  const cleanB64 = imageBase64 ? String(imageBase64).replace(/^data:[^,]+,/, "") : "";
+  const input = [{ type: "text", text: userPrompt }];
+  if (cleanB64) {
+    input.push({ type: "image", data: cleanB64, mime_type: "image/jpeg" });
+  }
+  const models = ["gemini-helium", "gemini-4-neon"];
+  for (const model of models) {
+    try {
+      const resp = await fetch("https://generativelanguage.googleapis.com/v1/interactions", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": apiKey,
+        },
+        body: JSON.stringify({
+          model,
+          system_instruction: systemPrompt,
+          input,
+          store: false,
+          generation_config: { temperature: 0.35, max_output_tokens: 1100 },
+        }),
+      });
+      if (!resp.ok) continue;
+      const data = await resp.json();
+      let text = data?.output_text || "";
+      if (!text && Array.isArray(data?.steps)) {
+        for (const st of data.steps) {
+          if (st.type === "model_output" && Array.isArray(st.content)) {
+            for (const c of st.content) {
+              if (c.type === "text" && c.text) text += c.text;
+            }
+          }
+        }
+      }
+      const parsed = extractJsonObject(text);
+      if (parsed) return { parsed, model: `Google ${model} Vision` };
+    } catch (_) {}
+  }
+  return null;
+}
+
+// Tier 2: Built-in Zero-Key Cloudflare Workers AI Multimodal Vision (Llama 4 Scout Vision -> Llama 3.2 Vision)
+async function runWorkersVision(env, systemPrompt, userPrompt, imageBase64, maxTokens = 950) {
+  if (!env.AI) return null;
+  const cleanB64 = imageBase64 ? String(imageBase64).replace(/^data:[^,]+,/, "") : "";
+  const dataUri = cleanB64 ? `data:image/jpeg;base64,${cleanB64}` : "";
+
+  if (dataUri) {
+    const visionModels = [
+      "@cf/meta/llama-4-scout-17b-16e-instruct",
+      "@cf/meta/llama-3.2-11b-vision-instruct",
+    ];
+    for (const model of visionModels) {
+      try {
+        const res = await env.AI.run(model, {
+          messages: [
+            { role: "system", content: systemPrompt },
+            {
+              role: "user",
+              content: [
+                { type: "text", text: userPrompt },
+                { type: "image_url", image_url: { url: dataUri } },
+              ],
+            },
+          ],
+          max_tokens: maxTokens,
+          temperature: 0.35,
+        });
+        const raw = res?.response ?? res?.result?.response ?? (typeof res === "string" ? res : JSON.stringify(res));
+        const parsed = extractJsonObject(raw);
+        if (parsed) return { parsed, model };
+      } catch (_) {}
+    }
+  }
+  // Graceful fallback to fast text LLM with full pixel telemetry
+  return runWorkersLLM(env, systemPrompt, userPrompt, maxTokens);
 }
 
 function isSafePublicHttpUrl(rawUrl) {
@@ -133,43 +214,50 @@ Detected visual scenes in user's media: ${mediaSummary || "not specified"}`;
       return jsonResp({ ok: false, aiPowered: false, error: "AI fallback" }, 200);
     }
 
-    // --- 2. REAL CLOUD AI: ENVIRONMENT-MATCHED PHOTO COLORIST ---
+    // --- 2. FRONTIER MULTIMODAL VISION AI COLORIST (Gemini Helium -> Llama 4 Scout Vision -> Llama 3.2 Vision) ---
     if (path === "/api/ai/grade" && request.method === "POST") {
       const body = await request.json().catch(() => ({}));
       const prompt = String(body.prompt || "").trim().slice(0, 400);
       const envInfo = body.env || {};
+      const cameraHint = String(body.cameraHint || "auto").slice(0, 80);
+      const imageBase64 = typeof body.imageBase64 === "string" && body.imageBase64.length < 350000 ? body.imageBase64 : "";
       const lutCatalog = Array.isArray(body.lutCatalog) ? body.lutCatalog.slice(0, 45) : [];
+      const geminiKey = (request.headers.get("X-Gemini-Key") || env.GEMINI_API_KEY || "").trim();
 
-      const sys = `You are a world-class Adobe Lightroom & Sony ZV-E10 Colorist.
-Analyze the photo's measured shooting environment AND the user's desired style prompt, then return ONLY a single valid JSON object with balanced, realistic, environment-matched color grading settings (never overexpose or destroy skin tones):
+      const sys = `You are a world-class Master Photo & Cinema Colorist (Lightroom PV6, DaVinci Resolve, Sony/Canon/Fujifilm/Leica/iPhone color science).
+Inspect the actual photo (if attached) AND its measured optical telemetry, then AUTOMATICALLY choose the single BEST LUT + optimal LUT intensity + complete Lightroom-grade parameters + 3 distinct 1-tap curated look variants so the photographer gets studio-master results in 1 click without manually scrolling through hundreds of LUTs.
+Return ONLY a single valid JSON object (no markdown) with this schema:
 {
-  "lut": "exact lut id from the provided lutCatalog or 'none'",
-  "lutIntensity": integer 0..100,
+  "scene": "Concise Vietnamese diagnosis of what you see in the photo (subject, lighting, cast, mood; max 90 chars)",
+  "lut": "exact lut id from lutCatalog or 'none'",
+  "lutIntensity": integer 45..100,
+  "deviceFix": "optional key from: none|sony|canon|fuji|nikon|iphone|iphone_raw|samsung|xiaomi|dji|lowlight|noon|overcast|tungsten|fluorescent|bloom|raw_punch",
   "exposure": number -0.8..0.8,
   "contrast": integer -20..35,
-  "highlights": integer -55..25,
-  "shadows": integer -20..50,
+  "highlights": integer -60..25,
+  "shadows": integer -20..55,
   "whites": integer -20..30,
   "blacks": integer -30..20,
-  "temp": integer -30..30,
-  "tint": integer -20..20,
+  "temp": integer -32..32,
+  "tint": integer -22..22,
   "vibrance": integer -15..35,
   "saturation": integer -25..20,
   "dehaze": integer -10..30,
   "clarity": integer -15..35,
   "sharpen": integer 0..50,
   "denoise": integer 0..60,
-  "fade": integer 0..35,
-  "mist": integer 0..40,
+  "fade": integer 0..32,
+  "mist": integer 0..38,
   "halation": integer 0..35,
   "ortonGlow": integer 0..35,
-  "grain": integer 0..30,
-  "vignette": integer -15..35,
+  "grain": integer 0..28,
+  "vignette": integer -15..32,
   "sonySkinFix": boolean,
   "skinBright": integer 0..35,
   "skinRosy": integer 0..30,
   "skinSmooth": integer 0..40,
   "faceLight": integer 0..35,
+  "eyeSparkle": integer 0..35,
   "skyExp": integer -45..15,
   "calRedHue": integer -25..25,
   "calBlueSat": integer -25..35,
@@ -177,17 +265,39 @@ Analyze the photo's measured shooting environment AND the user's desired style p
   "splitShadowAmt": integer 0..30,
   "splitHighHue": integer 0..360,
   "splitHighAmt": integer 0..30,
-  "reason": "1-2 concise Vietnamese sentences explaining how the grade matches this photo's real environment and the user's prompt."
+  "reason": "1-2 concise Vietnamese sentences explaining why this LUT and grading parameters are ideal for this exact photo.",
+  "variants": [
+    { "label": "1. Tự nhiên chuẩn đẹp", "lut": "exact id from lutCatalog", "lutIntensity": 75, "note": "short Vietnamese note", "temp": 0, "contrast": 8, "fade": 0, "mist": 0, "grain": 0 },
+    { "label": "2. Film / Điện ảnh", "lut": "exact id from lutCatalog", "lutIntensity": 86, "note": "short Vietnamese note", "temp": 6, "contrast": 14, "fade": 10, "mist": 14, "grain": 12 },
+    { "label": "3. Sáng trong / Nổi bật", "lut": "exact id from lutCatalog", "lutIntensity": 78, "note": "short Vietnamese note", "temp": -4, "contrast": 6, "fade": 6, "mist": 16, "grain": 0 }
+  ]
 }
-Important: If isPortrait is false, keep skinBright/skinRosy/skinSmooth/faceLight at 0. If topSkyRatio < 0.15, keep skyExp at 0.`;
+Strict rules:
+- Always pick lut IDs strictly from lutCatalog (prefer Vietnamese LUTs or scene-matched LUTs that genuinely flatter this image).
+- Protect skin tones: never over-expose faces or push saturation > 15 on portraits; if no person/face is present, set skinBright/skinRosy/skinSmooth/faceLight/eyeSparkle to 0.
+- If no sky is visible (topSkyRatio < 0.15), set skyExp to 0.
+- Make the 3 variants genuinely distinct and immediately usable.`;
 
-      const userMsg = `User style request: "${prompt || "Chỉnh đẹp tự nhiên khớp môi trường ánh sáng thực tế của ảnh"}"
-Photo measured environment: ${JSON.stringify(envInfo)}
-Candidate LUTs: ${JSON.stringify(lutCatalog)}`;
+      const userMsg = `User style request: "${prompt || "Tự động tối ưu toàn diện đẹp nhất cho bức ảnh này (chọn LUT tốt nhất + cân sáng, màu, da, chi tiết)"}"
+Camera/device hint: ${cameraHint}
+Measured optical telemetry: ${JSON.stringify(envInfo)}
+Top candidate LUTs (pick strictly from these IDs): ${JSON.stringify(lutCatalog)}`;
 
-      const llm = await runWorkersLLM(env, sys, userMsg, 650);
+      let llm = null;
+      if (geminiKey) {
+        llm = await runGeminiVision(geminiKey, sys, userMsg, imageBase64);
+      }
+      if (!llm) {
+        llm = await runWorkersVision(env, sys, userMsg, imageBase64, 950);
+      }
       if (llm && llm.parsed) {
-        return jsonResp({ ok: true, aiPowered: true, model: llm.model, grade: llm.parsed });
+        return jsonResp({
+          ok: true,
+          aiPowered: true,
+          vision: !!imageBase64,
+          model: llm.model,
+          grade: llm.parsed,
+        });
       }
       return jsonResp({ ok: false, aiPowered: false, error: "AI fallback" }, 200);
     }
