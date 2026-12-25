@@ -121,6 +121,14 @@ jobs:
     needs: [ build-android, build-ios, build-windows ]
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
       - name: Download All Platform Artifacts
         uses: actions/download-artifact@v4
         with:
@@ -133,6 +141,7 @@ jobs:
       - name: Publish GitHub Release v3.0.0
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
         run: |
           TAG="v3.0.0"
           NOTES="NDL Studio PRO v3.0.0 — Full Multi-Platform Release:
@@ -141,11 +150,11 @@ jobs:
           - Android Signed Release APKs: Lite (minSdk 24) & Pro Max (minSdk 29)
           - iOS Unsigned IPA (iPhone & iPad, iOS 16+, SideStore / AltStore / TrollStore / Sideloadly) with native Photos & Files Save Bridge
           - Windows PC Standalone EXE with native Sony .ARW RAW decoder & 1-click Save to Pictures/NDLStudio"
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" release-assets/* --clobber
-            gh release edit "$TAG" --title "NDL Studio PRO v3.0.0 (449 LUTs · 300 Preset LR · iOS / Android / Windows PC)" --notes "$NOTES"
+          if gh release view "$TAG" -R "$REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* -R "$REPO" --clobber
+            gh release edit "$TAG" -R "$REPO" --title "NDL Studio PRO v3.0.0 (449 LUTs · 300 Preset LR · iOS / Android / Windows PC)" --notes "$NOTES"
           else
-            gh release create "$TAG" release-assets/* \
+            gh release create "$TAG" release-assets/* -R "$REPO" \
               --title "NDL Studio PRO v3.0.0 (449 LUTs · 300 Preset LR · iOS / Android / Windows PC)" \
               --notes "$NOTES"
           fi
