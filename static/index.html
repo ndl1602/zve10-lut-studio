@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#090a0d" />
-  <title>NDL Studio — Pro Camera, Lightroom &amp; 150 LUTs</title>
+  <title>NDL Studio — Pro Camera, 429 LUTs &amp; 300 Preset Lightroom</title>
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
@@ -12,7 +12,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="NDL Studio" />
   <link rel="manifest" href="./manifest.json" />
-  <link rel="stylesheet" href="./styles.css?v=9.0" />
+  <link rel="stylesheet" href="./styles.css?v=10.0" />
 </head>
 <body class="state-home">
   <!-- TOP PRO HEADER (ADOBE LIGHTROOM / BLACKMAGIC STYLE) -->
@@ -25,7 +25,7 @@
         <img src="./icon.svg" alt="NDL Studio" class="brand-logo-img" />
         <div class="brand-text">
           <div class="brand-title">NDL Studio <span class="pro-tag">PRO</span></div>
-          <div class="brand-sub">165 LUTs · 16 Logs · Live Camera</div>
+          <div class="brand-sub">429 LUTs · 300 Preset LR · 16 Logs</div>
         </div>
       </div>
 
@@ -89,15 +89,16 @@
         <div id="secLutLibrary" class="section-block">
           <div class="section-head">
             <span class="section-title">Presets &amp; 3D LUTs</span>
-            <div style="display:flex; gap:6px;">
+            <div style="display:flex; gap:5px;">
               <button id="btnToggleSearch" class="icon-btn-sm show-mobile-only" title="Tìm LUT" aria-label="Tìm">
                 <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
               </button>
+              <button id="btnLrPack" class="btn btn-sm" style="border-color:rgba(16,185,129,0.45); color:#6ee7b7;" title="Tải 300 Preset Lightroom (.xmp), 264 LUT (.cube) &amp; 36 bộ tối ưu thiết bị">Kho 300 LR</button>
               <button id="btnImportCube" class="btn btn-sm">+ .cube</button>
             </div>
           </div>
 
-          <input id="lutSearch" type="search" class="lut-search" placeholder="Tìm LUT (Portra, X100VI, Leica, Da đẹp, 2383...)" />
+          <input id="lutSearch" type="search" class="lut-search" placeholder="Tìm LUT (Hàn Quốc, Đà Lạt, Áo Dài, Portra, Leica, Đêm...)" />
 
           <div class="slider-row" style="margin-bottom: 11px;">
             <div class="slider-head">
@@ -110,6 +111,7 @@
           <div id="catTabs" class="cat-tabs">
             <button class="cat-tab cat-tab-match" data-cat="match">Hợp ảnh này</button>
             <button class="cat-tab cat-tab-zve" data-cat="zve10">ZV-E10</button>
+            <button class="cat-tab cat-tab-lr" data-cat="lightroom">Bộ VN (264)</button>
             <button class="cat-tab active" data-cat="all">Tất cả</button>
             <button class="cat-tab" data-cat="portrait">Chân dung</button>
             <button class="cat-tab" data-cat="wedding">Cưới</button>
@@ -121,6 +123,7 @@
             <button class="cat-tab" data-cat="custom">.cube</button>
             <button class="cat-tab" data-cat="fav">★</button>
           </div>
+          <div id="lrThemeRow" class="lr-theme-row" style="display:none;"></div>
 
           <div id="lutGrid" class="lut-grid"></div>
           <div id="lutDesc" class="lut-active-desc" style="display:none;"></div>
@@ -164,7 +167,7 @@
               </div>
               <div class="hero-cam-copy">
                 <strong>Pro Camera Live LUT</strong>
-                <small>Chụp ảnh &amp; quay video áp 165 LUTs trực tiếp</small>
+                <small>Chụp ảnh &amp; quay video áp 429 LUTs trực tiếp</small>
               </div>
               <span class="hero-live-dot">LIVE</span>
             </button>
@@ -364,9 +367,9 @@
       <!-- LEICA / BLACKMAGIC PRO CAMERA BOTTOM DECK -->
       <div id="cameraBar" class="camera-bar">
         <div class="cam-top-strip">
-          <button id="btnCamLutDrawer" class="cam-look-pill" title="Chọn nhanh 165 LUTs">
+          <button id="btnCamLutDrawer" class="cam-look-pill" title="Chọn nhanh 429 LUTs">
             <span class="cam-look-dot"></span>
-            <span id="camLookName" class="cam-look-text">165 LUTs</span>
+            <span id="camLookName" class="cam-look-text">429 LUTs</span>
             <svg class="ic" viewBox="0 0 24 24"><polyline points="18 15 12 9 6 15"/></svg>
           </button>
           <button id="btnCamPose" class="cam-mini-pill" title="Gợi ý tạo dáng & căn khung">
@@ -990,8 +993,10 @@
         </div>
       </div>
 
-      <div style="margin-top:10px; padding-top:10px; border-top:1px solid var(--border);">
+      <div style="margin-top:10px; padding-top:10px; border-top:1px solid var(--border); display:flex; flex-direction:column; gap:7px;">
         <button id="btnDoExportCube" class="btn" style="width:100%;">Xuất công thức thành file .cube (33×33×33)</button>
+        <button id="btnDoExportXmp" class="btn" style="width:100%; border-color:rgba(16,185,129,0.45); color:#6ee7b7;">Xuất công thức thành Preset Lightroom (.xmp)</button>
+        <button id="btnOpenLrPackFromExport" class="btn btn-sm" style="width:100%;">📦 Mở Kho 300 Preset Lightroom (.xmp) &amp; 264 LUT (.cube)</button>
       </div>
 
       <div class="modal-actions" style="justify-content:space-between; align-items:center;">
@@ -1114,6 +1119,32 @@
     </div>
   </div>
 
+  <!-- KHO 300 PRESET LIGHTROOM (.XMP) & 264 LUT (.CUBE) TIẾNG VIỆT MODAL -->
+  <div id="lrPackModal" class="modal-backdrop">
+    <div class="modal lr-pack-modal">
+      <h3>Kho 300 Preset Lightroom (.xmp) &amp; 264 LUT (.cube) Tiếng Việt</h3>
+      <p>Toàn bộ 264 màu Tiếng Việt đã được đồng bộ thẳng vào thư viện LUT của NDL Studio (tab <strong>Bộ VN (264)</strong>). Tại đây bạn có thể tải trọn gói <code>.zip</code> cho Lightroom / CapCut hoặc áp trực tiếp 36 bộ tối ưu máy ảnh &amp; điện thoại:</p>
+
+      <div class="lr-pack-hero">
+        <button id="btnLrDlAllXmp" class="btn btn-primary" style="width:100%;">⬇ Tải 300 Preset Lightroom (.zip · .xmp)</button>
+        <button id="btnLrDlAllCube" class="btn" style="width:100%; border-color:rgba(16,185,129,0.45); color:#6ee7b7;">⬇ Tải 264 LUT CapCut/ĐT (.zip · 17³)</button>
+      </div>
+
+      <div class="lr-pack-tabs">
+        <button id="btnLrTabThemes" class="btn btn-primary btn-sm">14 Chủ đề màu (264 màu)</button>
+        <button id="btnLrTabDevices" class="btn btn-sm">36 Bộ Máy ảnh, ĐT &amp; Ánh sáng (Nhóm 15)</button>
+      </div>
+
+      <input id="lrPackSearch" type="search" class="lut-search" style="margin-bottom:8px;" placeholder="Tìm nhanh chủ đề hoặc thiết bị (Sony, Canon, Fujifilm, iPhone, Samsung, Đèn vàng...)" />
+      <div id="lrPackList" class="lr-pack-list"></div>
+
+      <div class="modal-actions" style="justify-content:space-between; align-items:center; margin-top:10px;">
+        <span style="font-size:10.5px; color:var(--text-2);">Cài Lightroom: File → Import Profiles &amp; Presets → chọn thẳng file .zip</span>
+        <button id="btnCloseLrPack" class="btn btn-primary">Đóng</button>
+      </div>
+    </div>
+  </div>
+
   <!-- PHONE QR MODAL -->
   <div id="phoneModal" class="modal-backdrop">
     <div class="modal">
@@ -1141,12 +1172,13 @@
   <!-- TOAST -->
   <div id="toast" class="toast"></div>
 
-  <script src="./luts.js?v=9.0"></script>
-  <script src="./webgl.js?v=9.0"></script>
-  <script src="./curve.js?v=9.0"></script>
-  <script src="./ai.js?v=9.0"></script>
-  <script src="./watermark.js?v=9.0"></script>
-  <script src="./templates.js?v=9.0"></script>
-  <script src="./app.js?v=9.0"></script>
+  <script src="./luts.js?v=10.0"></script>
+  <script src="./lightroom-pack.js?v=10.0"></script>
+  <script src="./webgl.js?v=10.0"></script>
+  <script src="./curve.js?v=10.0"></script>
+  <script src="./ai.js?v=10.0"></script>
+  <script src="./watermark.js?v=10.0"></script>
+  <script src="./templates.js?v=10.0"></script>
+  <script src="./app.js?v=10.0"></script>
 </body>
 </html>

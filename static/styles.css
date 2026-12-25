@@ -527,6 +527,80 @@ details.acc:not([open]) > summary::after { transform: rotate(-45deg); }
   color: #7dd3fc;
 }
 .cat-tab-zve.active { background: #0ea5e9; color: #fff; }
+.cat-tab-lr {
+  background: rgba(16, 185, 129, 0.16);
+  color: #6ee7b7;
+}
+.cat-tab-lr.active { background: #10b981; color: #052e16; }
+.lr-theme-row {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  gap: 4px;
+  margin-bottom: 10px;
+  padding-bottom: 4px;
+  scrollbar-width: none;
+}
+.lr-theme-row::-webkit-scrollbar { display: none; }
+.lr-theme-pill {
+  flex: 0 0 auto;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-stage);
+  color: var(--text-1);
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s, border-color 0.12s;
+}
+.lr-theme-pill:hover { border-color: rgba(110, 231, 183, 0.5); color: #fff; }
+.lr-theme-pill.active {
+  background: rgba(16, 185, 129, 0.22);
+  border-color: #10b981;
+  color: #6ee7b7;
+}
+.lut-desc-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 7px;
+  flex-wrap: wrap;
+}
+.lr-pack-modal { width: min(680px, 100%); max-height: 88vh; display: flex; flex-direction: column; }
+.lr-pack-hero {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  margin: 10px 0 12px;
+}
+@media (max-width: 560px) { .lr-pack-hero { grid-template-columns: 1fr; } }
+.lr-pack-tabs {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.lr-pack-list {
+  overflow-y: auto;
+  max-height: 44vh;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-right: 2px;
+}
+.lr-pack-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-stage);
+}
+.lr-pack-row-info { min-width: 0; flex: 1; }
+.lr-pack-row-title { font-size: 12px; font-weight: 600; color: var(--text-0); }
+.lr-pack-row-desc { font-size: 10.5px; color: var(--text-2); margin-top: 2px; line-height: 1.35; }
+.lr-pack-row-btns { display: flex; gap: 5px; flex-shrink: 0; }
 .btn-zve-pill {
   border-color: rgba(56, 189, 248, 0.42);
   background: rgba(14, 165, 233, 0.12);

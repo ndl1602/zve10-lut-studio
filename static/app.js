@@ -76,6 +76,7 @@
   let activeHslBand = "orange";
   let mode = "photo"; // "photo" | "video"
   let activeCategory = "all";
+  let activeLrTheme = "all";
   let lutSearchQuery = "";
   let splitEnabled = false;
   let splitPos = 0.5;
@@ -294,7 +295,7 @@
       if ($("hudLut")) $("hudLut").textContent = activeName;
     }
     if ($("camLookName")) {
-      $("camLookName").textContent = activeName || "165 LUTs";
+      $("camLookName").textContent = activeName || "429 LUTs";
     }
     if ($("hudFps")) {
       $("hudFps").textContent = String(camActualFps || camTargetFps || 30);
@@ -651,12 +652,16 @@
     let filtered = items.filter((it) => {
       if (q) {
         const pLabel = purposeMeta[it.bestFor]?.label || "";
-        const hay = `${it.name} ${it.badge || ""} ${it.desc || ""} ${pLabel}`.toLowerCase();
+        const hay = `${it.name} ${it.badge || ""} ${it.lrGroup || ""} ${it.desc || ""} ${pLabel}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       if (it.id === "none") return activeCategory === "all" && !q;
       if (activeCategory === "all") return true;
       if (activeCategory === "fav") return favorites.has(it.id);
+      if (activeCategory === "lightroom") {
+        if (!it.isLightroomPack) return false;
+        return activeLrTheme === "all" || it.lrTheme === activeLrTheme;
+      }
       if (activeCategory === "portrait") return it.category === "portrait" || it.bestFor === "portrait";
       if (activeCategory === "match") {
         if (!lastAiStats) return it.bestFor === "portrait";
@@ -788,8 +793,7 @@
         pushHistory();
         document.querySelectorAll(".lut-card").forEach((el) => el.classList.remove("active"));
         card.classList.add("active");
-        lutDesc.style.display = "block";
-        lutDesc.innerHTML = `<strong>${item.name}</strong> — ${item.desc}`;
+        updateLutDescBox(item);
       };
 
       // Lightroom CC Hover Live Preview on PC (no click needed to preview LUTs!)
@@ -816,11 +820,40 @@
     if (!thumbObserver && thumbQueue.length) pumpThumbQueue();
 
     const activeItem = items.find((i) => i.id === state.lut);
-    if (activeItem && activeItem.id !== "none") {
-      lutDesc.style.display = "block";
-      lutDesc.innerHTML = `<strong>${activeItem.name}</strong> — ${activeItem.desc}`;
-    } else {
+    updateLutDescBox(activeItem);
+  }
+
+  function updateLutDescBox(item) {
+    if (!item || item.id === "none") {
       lutDesc.style.display = "none";
+      return;
+    }
+    lutDesc.style.display = "block";
+    lutDesc.innerHTML = `<strong>${item.name}</strong> — ${item.desc}`;
+    if (item.isLightroomPack && item.lrPreset && window.LightroomPack) {
+      const p = item.lrPreset;
+      const bar = document.createElement("div");
+      bar.className = "lut-desc-actions";
+      const btnXmp = document.createElement("button");
+      btnXmp.className = "btn btn-sm";
+      btnXmp.style.cssText = "border-color:rgba(16,185,129,0.45); color:#6ee7b7;";
+      btnXmp.textContent = "⬇ Tải .xmp Lightroom";
+      btnXmp.onclick = async () => {
+        const xml = window.LightroomPack.buildXmp(p);
+        const res = await saveBlob(new Blob([xml], { type: "application/rdf+xml;charset=utf-8" }), `${p.sl}.xmp`);
+        if (!res.cancelled) showToast(`Đã tải Preset Lightroom: ${p.sl}.xmp`);
+      };
+      const btnCube = document.createElement("button");
+      btnCube.className = "btn btn-sm";
+      btnCube.textContent = "⬇ Tải LUT .cube (33³)";
+      btnCube.onclick = async () => {
+        const cube = window.LightroomPack.buildCube(p, 33);
+        const res = await saveBlob(new Blob([cube], { type: "text/plain;charset=utf-8" }), `${p.sl}.cube`);
+        if (!res.cancelled) showToast(`Đã tải LUT 33³: ${p.sl}.cube`);
+      };
+      bar.appendChild(btnXmp);
+      bar.appendChild(btnCube);
+      lutDesc.appendChild(bar);
     }
   }
 
@@ -1188,11 +1221,41 @@
   };
 
   // --- Category Tabs & Search ---
+  function renderLrThemeRow() {
+    const row = $("lrThemeRow");
+    if (!row || !window.LightroomPack) return;
+    if (activeCategory !== "lightroom") {
+      row.style.display = "none";
+      return;
+    }
+    row.style.display = "flex";
+    const themes = window.LightroomPack.THEMES.filter((t) => t.id !== "15");
+    const shortMap = window.LightroomPack.THEME_SHORT || {};
+    const pills = [
+      { id: "all", label: "Tất cả (264)" },
+      ...themes.map((t) => ({ id: t.id, label: (shortMap[t.id] && shortMap[t.id].short) || t.group })),
+    ];
+    row.innerHTML = pills
+      .map(
+        (p) =>
+          `<button class="lr-theme-pill${activeLrTheme === p.id ? " active" : ""}" data-lrt="${p.id}">${p.label}</button>`
+      )
+      .join("");
+    row.querySelectorAll(".lr-theme-pill").forEach((btn) => {
+      btn.onclick = () => {
+        activeLrTheme = btn.dataset.lrt;
+        renderLrThemeRow();
+        renderLutGrid();
+      };
+    });
+  }
+
   document.querySelectorAll("#catTabs .cat-tab").forEach((tab) => {
     tab.onclick = () => {
       activeCategory = tab.dataset.cat;
       document.querySelectorAll("#catTabs .cat-tab").forEach((t) => t.classList.remove("active"));
       tab.classList.add("active");
+      renderLrThemeRow();
       renderLutGrid();
     };
   });
@@ -3461,6 +3524,199 @@
     $("exportModal").classList.remove("visible");
     if (!res.cancelled) showToast(res.where ? `Đã lưu .cube vào ${res.where}!` : "Đã xuất file 3D LUT (.cube)!");
   };
+
+  // --- Export Current Look as Adobe Lightroom PV6 (.xmp) Preset ---
+  if ($("btnDoExportXmp")) {
+    $("btnDoExportXmp").onclick = async () => {
+      if (!window.LightroomPack) return;
+      const activeLutObj = window.LUTEngine.BUILTIN_LUTS.find((l) => l.id === state.lut) || null;
+      const defaultName = activeLutObj ? activeLutObj.name : "Công Thức NDL Studio";
+      const title = prompt("Đặt tên Preset Lightroom (.xmp):", defaultName);
+      if (!title) return;
+      const xmpText = window.LightroomPack.buildStateXmp(title, state, activeLutObj);
+      const slug =
+        title
+          .normalize("NFD")
+          .replace(/[\u0300-\u036f]/g, "")
+          .replace(/đ/gi, "d")
+          .replace(/[^a-zA-Z0-9_-]+/g, "_")
+          .replace(/^_+|_+$/g, "") || "NDL_Studio_Preset";
+      const res = await saveBlob(new Blob([xmpText], { type: "application/rdf+xml;charset=utf-8" }), `${slug}.xmp`);
+      $("exportModal").classList.remove("visible");
+      if (!res.cancelled) {
+        showToast(res.where ? `Đã lưu Preset Lightroom (.xmp) vào ${res.where}!` : "Đã xuất file Preset Lightroom (.xmp)!");
+      }
+    };
+  }
+
+  // --- Kho 300 Preset Lightroom (.xmp) & 264 LUT (.cube) Tiếng Việt Modal ---
+  let lrPackTab = "themes";
+  let lrPackQuery = "";
+
+  function renderLrPackModal() {
+    const listEl = $("lrPackList");
+    const pack = window.LightroomPack;
+    if (!listEl || !pack) return;
+    const q = lrPackQuery.trim().toLowerCase();
+    listEl.innerHTML = "";
+
+    if ($("btnLrTabThemes")) $("btnLrTabThemes").classList.toggle("btn-primary", lrPackTab === "themes");
+    if ($("btnLrTabDevices")) $("btnLrTabDevices").classList.toggle("btn-primary", lrPackTab === "devices");
+
+    if (lrPackTab === "themes") {
+      const themes = pack.THEMES.filter((t) => t.id !== "15");
+      const filtered = themes.filter((t) => {
+        if (!q) return true;
+        const looksInTheme = pack.CREATIVE_PRESETS.filter((p) => p.t === t.id)
+          .map((p) => p.n)
+          .join(" ");
+        return `${t.group} ${looksInTheme}`.toLowerCase().includes(q);
+      });
+      if (!filtered.length) {
+        listEl.innerHTML = `<div style="padding:14px; text-align:center; color:var(--text-2); font-size:12px;">Không tìm thấy chủ đề phù hợp.</div>`;
+        return;
+      }
+      for (const th of filtered) {
+        const count = pack.CREATIVE_PRESETS.filter((p) => p.t === th.id).length;
+        const samples = pack.CREATIVE_PRESETS.filter((p) => p.t === th.id)
+          .filter((_, idx) => idx % 3 === 0)
+          .slice(0, 4)
+          .map((p) => p.shortName.split("—")[0].trim())
+          .join(" · ");
+        const row = document.createElement("div");
+        row.className = "lr-pack-row";
+        row.innerHTML = `
+          <div class="lr-pack-row-info">
+            <div class="lr-pack-row-title">${th.group} <span style="color:var(--text-2); font-weight:500;">(${count} màu)</span></div>
+            <div class="lr-pack-row-desc">${samples}...</div>
+          </div>
+          <div class="lr-pack-row-btns">
+            <button class="btn btn-sm" data-act="browse">Xem màu</button>
+            <button class="btn btn-sm" style="border-color:rgba(16,185,129,0.45); color:#6ee7b7;" data-act="xmp">.xmp</button>
+            <button class="btn btn-sm" data-act="cube">.cube</button>
+          </div>`;
+        row.querySelector('[data-act="browse"]').onclick = () => {
+          activeCategory = "lightroom";
+          activeLrTheme = th.id;
+          document.querySelectorAll("#catTabs .cat-tab").forEach((t) => t.classList.toggle("active", t.dataset.cat === "lightroom"));
+          renderLrThemeRow();
+          renderLutGrid();
+          $("lrPackModal").classList.remove("visible");
+          showToast(`Đang xem ${count} màu: ${th.group}`);
+        };
+        row.querySelector('[data-act="xmp"]').onclick = async () => {
+          const blob = pack.buildAllPresetsZip(th.id);
+          const res = await saveBlob(blob, `Preset_${th.folder}.zip`);
+          if (!res.cancelled) showToast(`Đã tải ${count} Preset .xmp (${th.group})`);
+        };
+        row.querySelector('[data-act="cube"]').onclick = async () => {
+          setLoading(true, `Đang đóng gói ${count} LUT .cube (17³)...`);
+          setTimeout(async () => {
+            try {
+              const blob = pack.buildAllLutsZip(th.id, 17);
+              const res = await saveBlob(blob, `LUT_${th.folder}_17x17x17.zip`);
+              if (!res.cancelled) showToast(`Đã tải ${count} LUT .cube (${th.group})`);
+            } finally {
+              setLoading(false);
+            }
+          }, 30);
+        };
+        listEl.appendChild(row);
+      }
+    } else {
+      const filtered = pack.DEVICE_PRESETS.filter((d) => {
+        if (!q) return true;
+        return `${d.n} ${d.d} ${d.b}`.toLowerCase().includes(q);
+      });
+      if (!filtered.length) {
+        listEl.innerHTML = `<div style="padding:14px; text-align:center; color:var(--text-2); font-size:12px;">Không tìm thấy thiết bị phù hợp.</div>`;
+        return;
+      }
+      for (const dev of filtered) {
+        const row = document.createElement("div");
+        row.className = "lr-pack-row";
+        row.innerHTML = `
+          <div class="lr-pack-row-info">
+            <div class="lr-pack-row-title">${dev.n}</div>
+            <div class="lr-pack-row-desc">${dev.d.replace(/^\[Cộng dồn\]\s*/, "")}</div>
+          </div>
+          <div class="lr-pack-row-btns">
+            <button class="btn btn-primary btn-sm" data-act="apply">Áp live</button>
+            <button class="btn btn-sm" style="border-color:rgba(16,185,129,0.45); color:#6ee7b7;" data-act="xmp">.xmp</button>
+          </div>`;
+        row.querySelector('[data-act="apply"]').onclick = () => {
+          pack.applyDeviceToolkitToState(dev.dk, state);
+          syncSlidersFromState();
+          renderNow();
+          pushHistory();
+          $("lrPackModal").classList.remove("visible");
+          showToast(`✨ Đã áp bộ cộng dồn: ${dev.shortName}`);
+        };
+        row.querySelector('[data-act="xmp"]').onclick = async () => {
+          const xml = pack.buildXmp(dev);
+          const res = await saveBlob(new Blob([xml], { type: "application/rdf+xml;charset=utf-8" }), `${dev.sl}.xmp`);
+          if (!res.cancelled) showToast(`Đã tải Preset thiết bị: ${dev.sl}.xmp`);
+        };
+        listEl.appendChild(row);
+      }
+    }
+  }
+
+  function openLrPackModal() {
+    if (!$("lrPackModal")) return;
+    $("lrPackModal").classList.add("visible");
+    renderLrPackModal();
+  }
+
+  if ($("btnLrPack")) $("btnLrPack").onclick = openLrPackModal;
+  if ($("btnOpenLrPackFromExport")) {
+    $("btnOpenLrPackFromExport").onclick = () => {
+      $("exportModal").classList.remove("visible");
+      openLrPackModal();
+    };
+  }
+  if ($("btnCloseLrPack")) $("btnCloseLrPack").onclick = () => $("lrPackModal").classList.remove("visible");
+  if ($("btnLrTabThemes")) {
+    $("btnLrTabThemes").onclick = () => {
+      lrPackTab = "themes";
+      renderLrPackModal();
+    };
+  }
+  if ($("btnLrTabDevices")) {
+    $("btnLrTabDevices").onclick = () => {
+      lrPackTab = "devices";
+      renderLrPackModal();
+    };
+  }
+  if ($("lrPackSearch")) {
+    $("lrPackSearch").addEventListener("input", (e) => {
+      lrPackQuery = e.target.value || "";
+      renderLrPackModal();
+    });
+  }
+  if ($("btnLrDlAllXmp")) {
+    $("btnLrDlAllXmp").onclick = async () => {
+      if (!window.LightroomPack) return;
+      const blob = window.LightroomPack.buildAllPresetsZip("all");
+      const res = await saveBlob(blob, "1_Bo_300_Preset_Lightroom_Tieng_Viet.zip");
+      if (!res.cancelled) showToast("📦 Đã tải trọn bộ 300 Preset Lightroom (.zip)!");
+    };
+  }
+  if ($("btnLrDlAllCube")) {
+    $("btnLrDlAllCube").onclick = async () => {
+      if (!window.LightroomPack) return;
+      setLoading(true, "Đang tạo gói 264 LUT 3D (.cube 17³)...");
+      setTimeout(async () => {
+        try {
+          const blob = window.LightroomPack.buildAllLutsZip("all", 17);
+          const res = await saveBlob(blob, "2_Bo_264_LUT_Dien_Thoai_CapCut_17x17x17.zip");
+          if (!res.cancelled) showToast("📦 Đã tải trọn bộ 264 LUT (.cube 17³)!");
+        } finally {
+          setLoading(false);
+        }
+      }, 40);
+    };
+  }
 
   // --- Phone QR Modal ---
   async function fetchServerInfo() {

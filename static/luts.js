@@ -3194,7 +3194,10 @@ window.LUTEngine = (() => {
     if (lutCache.has(key)) return lutCache.get(key);
     const item = BUILTIN_LUTS.find((l) => l.id === lutId);
     if (!item) return IDENTITY_LUT;
-    const built = buildLUTData((r, g, b) => applyRecipe(r, g, b, item.recipe), 17);
+    const built =
+      typeof item.transform === "function"
+        ? buildLUTData(item.transform, 17)
+        : buildLUTData((r, g, b) => applyRecipe(r, g, b, item.recipe), 17);
     lutCache.set(key, built);
     return built;
   }
